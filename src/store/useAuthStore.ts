@@ -1,0 +1,187 @@
+import { create } from 'zustand';
+import {
+  AuthUser,
+  checkIsGenesisMode,
+  registerGenesisAdmin,
+  signInWithEmail,
+  requestPasswordReset,
+  verifyOtpAndResetPassword,
+  signOutUser,
+  supabase,
+} from '../services/supabase';
+
+interface AuthState {
+  user: AuthUser | null;
+  session: any | null;
+  isLoading: boolean;
+  isGenesis: boolean | null;
+  errorMessage: string | null;
+  otpSent: boolean;
+
+  // Actions
+  initializeAuth: () => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
+  registerGenesis: (email: string, password: string) => Promise<void>;
+  requestOtp: (email: string) => Promise<void>;
+  resetPassword: (email: string, token: string, newPassword: string) => Promise<void>;
+  logout: () => Promise<void>;
+  clearError: () => void;
+  resetOtpState: () => void;
+}
+
+export const useAuthStore = create<AuthState>((set) => ({
+  user: null,
+  session: null,
+  isLoading: true,
+  isGenesis: null,
+  errorMessage: null,
+  otpSent: false,
+
+  initializeAuth: async () => {
+    set({ isLoading: true, errorMessage: null });
+    try {
+      // 1. Check existing session via Keychain
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      
+      if (sessionError) {
+        console.warn('[useAuthStore] Get session error:', sessionError.message);
+      }
+
+      if (sessionData?.session?.user) {
+        const u = sessionData.session.user;
+        const role = (u.user_metadata?.role_type as 'admin' | 'user') || 'user';
+        const permissions = u.user_metadata?.permissions || undefined;
+
+        set({
+          user: {
+            id: u.id,
+            email: u.email || '',
+            role_type: role,
+            permissions,
+          },
+          session: sessionData.session,
+          isGenesis: false,
+          isLoading: false,
+        });
+        return;
+      }
+
+      // 2. No session: check if Genesis registration is required
+      const genesis = await checkIsGenesisMode();
+      set({
+        user: null,
+        session: null,
+        isGenesis: genesis,
+        isLoading: false,
+      });
+    } catch (error: any) {
+      console.error('[useAuthStore] Initialization failed:', error);
+      // Fallback: Default to checking genesis mode
+      const genesis = await checkIsGenesisMode().catch(() => false);
+      set({
+        user: null,
+        session: null,
+        isGenesis: genesis,
+        isLoading: false,
+        errorMessage: error?.message || 'Gagal memuat sesi autentikasi.',
+      });
+    }
+  },
+
+  login: async (email: string, password: string) => {
+    set({ isLoading: true, errorMessage: null });
+    try {
+      const { user, session } = await signInWithEmail(email, password);
+      set({
+        user,
+        session,
+        isGenesis: false,
+        isLoading: false,
+        errorMessage: null,
+      });
+    } catch (error: any) {
+      set({
+        isLoading: false,
+        errorMessage: error?.message || 'Login gagal. Periksa email dan password.',
+      });
+      throw error;
+    }
+  },
+
+  registerGenesis: async (email: string, password: string) => {
+    set({ isLoading: true, errorMessage: null });
+    try {
+      const { user, session } = await registerGenesisAdmin(email, password);
+      set({
+        user,
+        session,
+        isGenesis: false,
+        isLoading: false,
+        errorMessage: null,
+      });
+    } catch (error: any) {
+      set({
+        isLoading: false,
+        errorMessage: error?.message || 'Pendaftaran Genesis gagal.',
+      });
+      throw error;
+    }
+  },
+
+  requestOtp: async (email: string) => {
+    set({ isLoading: true, errorMessage: null });
+    try {
+      await requestPasswordReset(email);
+      set({
+        isLoading: false,
+        otpSent: true,
+        errorMessage: null,
+      });
+    } catch (error: any) {
+      set({
+        isLoading: false,
+        errorMessage: error?.message || 'Gagal mengirim kode OTP.',
+      });
+      throw error;
+    }
+  },
+
+  resetPassword: async (email: string, token: string, newPassword: string) => {
+    set({ isLoading: true, errorMessage: null });
+    try {
+      await verifyOtpAndResetPassword(email, token, newPassword);
+      set({
+        isLoading: false,
+        otpSent: false,
+        errorMessage: null,
+      });
+    } catch (error: any) {
+      set({
+        isLoading: false,
+        errorMessage: error?.message || 'Gagal mereset password dengan OTP.',
+      });
+      throw error;
+    }
+  },
+
+  logout: async () => {
+    set({ isLoading: true, errorMessage: null });
+    try {
+      await signOutUser();
+    } catch (e) {
+      console.warn('[useAuthStore] Sign out error:', e);
+    }
+    const genesis = await checkIsGenesisMode().catch(() => false);
+    set({
+      user: null,
+      session: null,
+      isGenesis: genesis,
+      isLoading: false,
+      errorMessage: null,
+      otpSent: false,
+    });
+  },
+
+  clearError: () => set({ errorMessage: null }),
+  resetOtpState: () => set({ otpSent: false }),
+}));
