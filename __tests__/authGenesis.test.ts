@@ -49,6 +49,23 @@ describe('Auth & Genesis System (02-FUNCTIONAL-REQ & 07-API-SPEC)', () => {
       const isGenesis = await supabaseService.checkIsGenesisMode();
       expect(isGenesis).toBe(false);
     });
+
+    it('should default to Login (NOT Genesis) when remote checks fail or offline', async () => {
+      jest.spyOn(supabaseService.supabase, 'rpc').mockResolvedValueOnce({
+        data: null,
+        error: { message: 'Network error' },
+      } as any);
+
+      jest.spyOn(supabaseService.supabase, 'from').mockReturnValueOnce({
+        select: jest.fn().mockResolvedValueOnce({
+          count: null,
+          error: { message: 'Permission denied' },
+        }),
+      } as any);
+
+      const isGenesis = await supabaseService.checkIsGenesisMode();
+      expect(isGenesis).toBe(false);
+    });
   });
 
   describe('useAuthStore Flow', () => {
@@ -86,6 +103,10 @@ describe('Auth & Genesis System (02-FUNCTIONAL-REQ & 07-API-SPEC)', () => {
         error: null,
       } as any);
 
+      jest.spyOn(supabaseService.supabase, 'from').mockReturnValueOnce({
+        upsert: jest.fn().mockResolvedValueOnce({ error: null }),
+      } as any);
+
       await useAuthStore.getState().registerGenesis('admin@kaskita.local', 'password123');
 
       const state = useAuthStore.getState();
@@ -109,6 +130,10 @@ describe('Auth & Genesis System (02-FUNCTIONAL-REQ & 07-API-SPEC)', () => {
           session: { access_token: 'member-jwt' },
         },
         error: null,
+      } as any);
+
+      jest.spyOn(supabaseService.supabase, 'from').mockReturnValueOnce({
+        upsert: jest.fn().mockResolvedValueOnce({ error: null }),
       } as any);
 
       await useAuthStore.getState().login('istri@kaskita.local', 'secret456');
