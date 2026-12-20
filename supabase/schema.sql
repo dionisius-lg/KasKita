@@ -95,13 +95,56 @@ $$;
 -- ==============================================================================
 
 -- RPC: get_user_count (Genesis Account Check)
+-- Counts auth.users directly so fresh installs detect existing accounts even if public.users is empty.
 -- Genesis rule: count = 0 shows initial Admin Register screen; count > 0 shows Login only.
 CREATE OR REPLACE FUNCTION public.get_user_count()
 RETURNS INTEGER AS $$
 BEGIN
-  RETURN (SELECT COUNT(*)::INTEGER FROM public.users);
+  RETURN (SELECT COUNT(*)::INTEGER FROM auth.users);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Trigger: mirror new Supabase Auth accounts into public.users automatically
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO public.users (id, email, role_type, permissions)
+  VALUES (
+    NEW.id,
+    NEW.email,
+    COALESCE(NEW.raw_user_meta_data->>'role_type', 'user'),
+    CASE
+      WHEN NULLIF(NEW.raw_user_meta_data->>'permissions', '') IS NOT NULL
+        THEN (NEW.raw_user_meta_data->>'permissions')::JSONB
+      ELSE '{}'::jsonb
+    END
+  )
+  ON CONFLICT (id) DO UPDATE SET
+    email = EXCLUDED.email,
+    role_type = EXCLUDED.role_type,
+    permissions = EXCLUDED.permissions;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- One-time backfill for existing accounts created before the trigger was added
+INSERT INTO public.users (id, email, role_type, permissions)
+SELECT
+  id,
+  email,
+  COALESCE(raw_user_meta_data->>'role_type', 'user'),
+  CASE
+    WHEN NULLIF(raw_user_meta_data->>'permissions', '') IS NOT NULL
+      THEN (raw_user_meta_data->>'permissions')::JSONB
+    ELSE '{}'::jsonb
+  END
+FROM auth.users
+ON CONFLICT (id) DO NOTHING;
 
 -- RPC: pull_changes (WatermelonDB Sync Pull Protocol)
 CREATE OR REPLACE FUNCTION public.pull_changes(last_pulled_at BIGINT)

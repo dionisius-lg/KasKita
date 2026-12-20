@@ -6,14 +6,18 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  TouchableOpacity,
   Alert,
   useColorScheme,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { Colors, Spacing, BorderRadius } from '../../theme';
 import { Button, Input } from '../../components';
 import { useAuthStore } from '../../store/useAuthStore';
+import { AuthNavigationProp } from '../../navigation/types';
 
 export const GenesisScreen: React.FC = () => {
+  const navigation = useNavigation<AuthNavigationProp<'Genesis'>>();
   const isDark = useColorScheme() === 'dark';
   const themeColors = isDark ? Colors.dark : Colors.light;
 
@@ -147,6 +151,18 @@ export const GenesisScreen: React.FC = () => {
             loading={isLoading}
             style={styles.submitButton}
           />
+
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Login')}
+            style={styles.switchAuthButton}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Text style={[styles.switchAuthText, { color: themeColors.textSecondary }]}>
+              Sudah punya akun keluarga?{' '}
+              <Text style={{ color: themeColors.primary, fontWeight: '700' }}>
+                Masuk
+              </Text>
+            </Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -220,5 +236,12 @@ const styles = StyleSheet.create({
   },
   submitButton: {
     marginTop: Spacing.sm,
+  },
+  switchAuthButton: {
+    marginTop: Spacing.md,
+    alignItems: 'center',
+  },
+  switchAuthText: {
+    fontSize: 13,
   },
 });

@@ -49,8 +49,8 @@ export async function checkIsGenesisMode(): Promise<boolean> {
         .select('*', { count: 'exact', head: true });
 
       if (tableError) {
-        // If both failed (e.g. offline with empty local DB), default to genesis mode so setup is possible
-        return localUserCount === 0;
+        // Default to Login when remote check fails so fresh installs are not forced into Genesis registration
+        return false;
       }
       return (count ?? 0) === 0;
     }
@@ -59,10 +59,41 @@ export async function checkIsGenesisMode(): Promise<boolean> {
     return remoteCount === 0;
   } catch (error) {
     console.error('[checkIsGenesisMode] Exception checking genesis state:', error);
-    // Offline fallback with 0 local users
-    const usersCollection = database.get<User>('users');
-    const localUserCount = await usersCollection.query().fetchCount();
-    return localUserCount === 0;
+    // Default to Login on unexpected errors or offline state
+    return false;
+  }
+}
+
+/**
+ * Best-effort mirror of the authenticated user into public.users.
+ * Ensures remote user records exist even if the auth trigger is not deployed yet.
+ */
+async function syncUserToRemoteProfile(authUser: AuthUser): Promise<void> {
+  try {
+    let parsedPermissions: Record<string, boolean> = {};
+    if (authUser.permissions) {
+      try {
+        parsedPermissions = JSON.parse(authUser.permissions);
+      } catch {
+        parsedPermissions = {};
+      }
+    }
+
+    const { error } = await supabase.from('users').upsert(
+      {
+        id: authUser.id,
+        email: authUser.email,
+        role_type: authUser.role_type,
+        permissions: parsedPermissions,
+      },
+      { onConflict: 'id' }
+    );
+
+    if (error) {
+      console.warn('[syncUserToRemoteProfile] Remote upsert warning:', error.message);
+    }
+  } catch (err) {
+    console.warn('[syncUserToRemoteProfile] Remote upsert exception:', err);
   }
 }
 
@@ -98,6 +129,9 @@ export async function registerGenesisAdmin(
     role_type: 'admin',
     permissions: JSON.stringify(ADMIN_PERMISSIONS),
   };
+
+  // Mirror admin record into public.users so other devices detect existing accounts
+  await syncUserToRemoteProfile(authUser);
 
   // Seed into local WatermelonDB users table immediately so offline works
   try {
@@ -149,6 +183,9 @@ export async function signInWithEmail(
     role_type: role,
     permissions,
   };
+
+  // Mirror user record into public.users (backfills accounts created before the DB trigger)
+  await syncUserToRemoteProfile(authUser);
 
   // Ensure local DB has the user record
   try {
