@@ -5,7 +5,7 @@ import { RouteProp, CompositeNavigationProp } from '@react-navigation/native';
 export type AuthStackParamList = {
   Genesis: undefined;
   Login: undefined;
-  Otp: { email?: string } | undefined;
+  Otp: { email?: string; recoveryVerified?: boolean } | undefined;
 };
 
 export type MainTabParamList = {

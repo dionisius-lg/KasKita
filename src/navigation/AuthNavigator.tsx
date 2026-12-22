@@ -8,15 +8,23 @@ const Stack = createNativeStackNavigator<AuthStackParamList>();
 
 export const AuthNavigator: React.FC = () => {
   const isGenesis = useAuthStore(state => state.isGenesis);
+  const recoveryVerified = useAuthStore(state => state.recoveryVerified);
+
+  const initialRouteName = recoveryVerified
+    ? 'Otp'
+    : isGenesis
+    ? 'Genesis'
+    : 'Login';
 
   return (
     <Stack.Navigator
-      initialRouteName={isGenesis ? 'Genesis' : 'Login'}
+      key={recoveryVerified ? 'recovery' : 'standard'}
+      initialRouteName={initialRouteName}
       screenOptions={{
         headerShown: false,
         animation: 'slide_from_right',
       }}>
-      {isGenesis ? (
+      {isGenesis && !recoveryVerified ? (
         <Stack.Screen name="Genesis" component={GenesisScreen} />
       ) : null}
       <Stack.Screen name="Login" component={LoginScreen} />

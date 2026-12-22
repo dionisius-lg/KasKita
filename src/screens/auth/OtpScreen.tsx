@@ -31,9 +31,13 @@ export const OtpScreen: React.FC = () => {
   const {
     requestOtp,
     resetPassword,
+    completePasswordRecovery,
+    cancelRecovery,
     isLoading,
     errorMessage,
     otpSent,
+    recoveryVerified,
+    recoveryEmail,
     clearError,
     resetOtpState,
   } = useAuthStore();
@@ -61,13 +65,41 @@ export const OtpScreen: React.FC = () => {
     try {
       await requestOtp(email.trim());
       Alert.alert(
-        'Kode Terkirim',
-        'Kode OTP telah dikirimkan ke email Anda. Silakan periksa inbox atau spam folder.'
+        'Email Terkirim',
+        'Link pemulihan telah dikirim ke email Anda. Buka email di HP ini dan ketuk link tersebut untuk langsung mengatur password baru di KasKita.'
       );
     } catch (err: any) {
       Alert.alert(
-        'Gagal Kirim OTP',
-        err?.message || errorMessage || 'Gagal mengirim kode OTP ke email.'
+        'Gagal Kirim Link Reset',
+        err?.message || errorMessage || 'Gagal mengirim email reset password.'
+      );
+    }
+  };
+
+  const handleCompleteLinkRecovery = async () => {
+    setLocalError(null);
+    clearError();
+
+    if (newPassword.length < 6) {
+      setLocalError('Password baru minimal harus 6 karakter.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setLocalError('Konfirmasi password tidak cocok.');
+      return;
+    }
+
+    try {
+      await completePasswordRecovery(newPassword);
+      Alert.alert(
+        'Berhasil',
+        'Password Anda telah berhasil diperbarui. Silakan masuk dengan password baru.',
+        [{ text: 'OK', onPress: () => navigation.navigate('Login') }]
+      );
+    } catch (err: any) {
+      Alert.alert(
+        'Reset Gagal',
+        err?.message || errorMessage || 'Gagal memperbarui password baru.'
       );
     }
   };
@@ -104,6 +136,11 @@ export const OtpScreen: React.FC = () => {
     }
   };
 
+  const handleBackToLogin = async () => {
+    await cancelRecovery();
+    navigation.navigate('Login');
+  };
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -120,9 +157,11 @@ export const OtpScreen: React.FC = () => {
             Reset Password Akun
           </Text>
           <Text style={[styles.brandDescription, { color: themeColors.textSecondary }]}>
-            {otpSent
-              ? 'Masukkan kode OTP dari email dan tentukan password baru'
-              : 'Masukkan email untuk menerima kode pemulihan akun'}
+            {recoveryVerified
+              ? 'Verifikasi link berhasil. Silakan tentukan password baru Anda.'
+              : otpSent
+              ? 'Buka link dari email Anda di HP ini, atau masukkan kode OTP jika tersedia.'
+              : 'Masukkan email untuk menerima link pemulihan akun.'}
           </Text>
         </View>
 
@@ -135,8 +174,52 @@ export const OtpScreen: React.FC = () => {
               borderColor: themeColors.border,
             },
           ]}>
-          {!otpSent ? (
-            // Phase 1: Request OTP
+          {recoveryVerified ? (
+            // Verified deep link mode: user is cryptographically verified via Supabase recovery token
+            <>
+              <View
+                style={[
+                  styles.infoBadge,
+                  { backgroundColor: isDark ? '#064E3B' : '#ECFDF5' },
+                ]}>
+                <Text style={[styles.infoBadgeText, { color: themeColors.success }]}>
+                  Terverifikasi untuk: {recoveryEmail || email || 'Akun Anda'}
+                </Text>
+              </View>
+
+              <Input
+                label="Password Baru"
+                placeholder="Minimal 6 karakter"
+                value={newPassword}
+                onChangeText={setNewPassword}
+                isPassword
+              />
+
+              <Input
+                label="Konfirmasi Password Baru"
+                placeholder="Masukkan ulang password baru"
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                isPassword
+              />
+
+              {localError || errorMessage ? (
+                <View style={styles.errorContainer}>
+                  <Text style={[styles.errorText, { color: themeColors.danger }]}>
+                    {localError || errorMessage}
+                  </Text>
+                </View>
+              ) : null}
+
+              <Button
+                title="Simpan Password Baru"
+                onPress={handleCompleteLinkRecovery}
+                loading={isLoading}
+                style={styles.submitButton}
+              />
+            </>
+          ) : !otpSent ? (
+            // Phase 1: Request reset email (deep link)
             <>
               <Input
                 label="Email Terdaftar"
@@ -156,14 +239,14 @@ export const OtpScreen: React.FC = () => {
               ) : null}
 
               <Button
-                title="Kirim Kode OTP"
+                title="Kirim Link Reset Password"
                 onPress={handleRequestOtp}
                 loading={isLoading}
                 style={styles.submitButton}
               />
             </>
           ) : (
-            // Phase 2: Verify Token & Set New Password
+            // Phase 2: Waiting for deep link click (with optional OTP fallback)
             <>
               <View
                 style={[
@@ -171,12 +254,12 @@ export const OtpScreen: React.FC = () => {
                   { backgroundColor: isDark ? '#1E293B' : '#EFF6FF' },
                 ]}>
                 <Text style={[styles.infoBadgeText, { color: themeColors.primary }]}>
-                  OTP dikirim ke: {email}
+                  Link reset dikirim ke: {email}
                 </Text>
               </View>
 
               <Input
-                label="Kode OTP (6 Digit)"
+                label="Kode OTP (Opsional, jika email berisi kode)"
                 placeholder="123456"
                 value={token}
                 onChangeText={setToken}
@@ -220,14 +303,14 @@ export const OtpScreen: React.FC = () => {
                 disabled={isLoading}
                 style={styles.resendContainer}>
                 <Text style={[styles.resendText, { color: themeColors.primary }]}>
-                  Kirim Ulang Kode OTP
+                  Kirim Ulang Email Reset
                 </Text>
               </TouchableOpacity>
             </>
           )}
 
           <TouchableOpacity
-            onPress={() => navigation.navigate('Login')}
+            onPress={handleBackToLogin}
             style={styles.backButton}>
             <Text style={[styles.backButtonText, { color: themeColors.textSecondary }]}>
               ← Kembali ke Halaman Login
