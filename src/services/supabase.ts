@@ -208,14 +208,114 @@ export async function signInWithEmail(
   return { user: authUser, session: data.session };
 }
 
+export const RESET_PASSWORD_REDIRECT_URL = 'kaskita://reset-password';
+
 /**
- * Request a password reset OTP email.
+ * Parse query and hash parameters from a deep link URL without relying on full URL.searchParams support in RN.
+ */
+export function parseDeepLinkParams(url: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  const extract = (segment: string) => {
+    if (!segment) return;
+    for (const pair of segment.split('&')) {
+      const eqIndex = pair.indexOf('=');
+      if (eqIndex <= 0) continue;
+      const key = decodeURIComponent(pair.slice(0, eqIndex));
+      const value = decodeURIComponent(pair.slice(eqIndex + 1).replace(/\+/g, ' '));
+      params[key] = value;
+    }
+  };
+
+  const hashIndex = url.indexOf('#');
+  const withoutHash = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+  const hashPart = hashIndex >= 0 ? url.slice(hashIndex + 1) : '';
+  const queryIndex = withoutHash.indexOf('?');
+  const queryPart = queryIndex >= 0 ? withoutHash.slice(queryIndex + 1) : '';
+
+  extract(queryPart);
+  extract(hashPart);
+  return params;
+}
+
+/**
+ * Request a password reset email configured to redirect back to the app via deep link.
  */
 export async function requestPasswordReset(email: string): Promise<void> {
-  const { error } = await supabase.auth.resetPasswordForEmail(email);
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: RESET_PASSWORD_REDIRECT_URL,
+  });
   if (error) {
     throw new Error(error.message);
   }
+}
+
+/**
+ * Verify a password recovery deep link and establish a temporary verified session.
+ * Rejects tampered, expired, or non-recovery links.
+ */
+export async function verifyRecoveryDeepLink(url: string): Promise<{ email: string }> {
+  if (!url || !url.startsWith(RESET_PASSWORD_REDIRECT_URL)) {
+    throw new Error('Link reset password tidak valid.');
+  }
+
+  const params = parseDeepLinkParams(url);
+
+  if (params.error_description || params.error) {
+    throw new Error(
+      params.error_description || 'Link reset password sudah kedaluwarsa atau tidak valid.'
+    );
+  }
+
+  // PKCE flow: ?code=...
+  if (params.code) {
+    const { data, error } = await supabase.auth.exchangeCodeForSession(params.code);
+    if (error || !data.session?.user) {
+      throw new Error(error?.message || 'Verifikasi link reset password gagal.');
+    }
+    return { email: data.session.user.email || '' };
+  }
+
+  // Token hash flow: ?token_hash=...&type=recovery
+  if (params.token_hash && params.type === 'recovery') {
+    const { data, error } = await supabase.auth.verifyOtp({
+      type: 'recovery',
+      token_hash: params.token_hash,
+    });
+    if (error || !data.user) {
+      throw new Error(error?.message || 'Link reset password sudah kedaluwarsa atau tidak valid.');
+    }
+    return { email: data.user.email || '' };
+  }
+
+  // Implicit recovery flow: #access_token=...&refresh_token=...&type=recovery
+  if (params.type === 'recovery' && params.access_token && params.refresh_token) {
+    const { data, error } = await supabase.auth.setSession({
+      access_token: params.access_token,
+      refresh_token: params.refresh_token,
+    });
+    if (error || !data.session?.user) {
+      throw new Error(error?.message || 'Link reset password sudah kedaluwarsa atau tidak valid.');
+    }
+    return { email: data.session.user.email || '' };
+  }
+
+  throw new Error('Token verifikasi reset password tidak ditemukan atau tidak valid.');
+}
+
+/**
+ * Update password for the currently verified recovery session, then sign out immediately.
+ */
+export async function updateRecoveredPassword(newPassword: string): Promise<void> {
+  const { error: updateError } = await supabase.auth.updateUser({
+    password: newPassword,
+  });
+
+  if (updateError) {
+    throw new Error(updateError.message);
+  }
+
+  // End temporary recovery session so user signs in fresh with the new password
+  await supabase.auth.signOut().catch(() => undefined);
 }
 
 /**

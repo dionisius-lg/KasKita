@@ -188,4 +188,60 @@ describe('Auth & Genesis System (02-FUNCTIONAL-REQ & 07-API-SPEC)', () => {
       expect(state.isGenesis).toBe(false);
     });
   });
+
+  describe('Password Recovery Deep Link Security', () => {
+    it('should reject recovery links without valid scheme or tokens', async () => {
+      await expect(
+        supabaseService.verifyRecoveryDeepLink('https://evil.example/reset-password')
+      ).rejects.toThrow();
+
+      await expect(
+        supabaseService.verifyRecoveryDeepLink('kaskita://reset-password')
+      ).rejects.toThrow();
+
+      await expect(
+        supabaseService.verifyRecoveryDeepLink('kaskita://reset-password#type=signup&access_token=abc&refresh_token=def')
+      ).rejects.toThrow();
+    });
+
+    it('should verify a valid recovery deep link and allow password update', async () => {
+      jest.spyOn(supabaseService.supabase.auth, 'setSession').mockResolvedValueOnce({
+        data: {
+          session: { user: { id: 'u-1', email: 'admin@kaskita.local' } },
+          user: { id: 'u-1', email: 'admin@kaskita.local' },
+        },
+        error: null,
+      } as any);
+
+      const url =
+        'kaskita://reset-password#access_token=valid-access&refresh_token=valid-refresh&type=recovery';
+      const verified = await useAuthStore.getState().handleRecoveryLink(url);
+
+      expect(verified).toBe(true);
+      expect(useAuthStore.getState().recoveryVerified).toBe(true);
+      expect(useAuthStore.getState().recoveryEmail).toBe('admin@kaskita.local');
+      expect(useAuthStore.getState().user).toBeNull();
+
+      jest.spyOn(supabaseService.supabase.auth, 'updateUser').mockResolvedValueOnce({
+        data: { user: { id: 'u-1' } },
+        error: null,
+      } as any);
+      const signOutSpy = jest
+        .spyOn(supabaseService.supabase.auth, 'signOut')
+        .mockResolvedValueOnce({ error: null } as any);
+
+      await useAuthStore.getState().completePasswordRecovery('newSecurePass123');
+
+      expect(signOutSpy).toHaveBeenCalled();
+      expect(useAuthStore.getState().recoveryVerified).toBe(false);
+      expect(useAuthStore.getState().recoveryEmail).toBeNull();
+    });
+
+    it('should block completePasswordRecovery when recovery link was not verified', async () => {
+      useAuthStore.setState({ recoveryVerified: false, recoveryEmail: null });
+      await expect(
+        useAuthStore.getState().completePasswordRecovery('newSecurePass123')
+      ).rejects.toThrow();
+    });
+  });
 });
