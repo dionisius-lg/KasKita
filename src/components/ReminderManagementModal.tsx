@@ -111,7 +111,7 @@ export const ReminderManagementModal: React.FC<ReminderManagementModalProps> = (
           amount: parsedAmount,
           dueDate: clampedDue,
         });
-        Alert.alert('Sukses 🎉', 'Pengingat tagihan baru berhasil ditambahkan.');
+        Alert.alert('Sukses', 'Pengingat tagihan baru berhasil ditambahkan.');
       }
       setIsFormVisible(false);
       loadData();
@@ -233,7 +233,7 @@ export const ReminderManagementModal: React.FC<ReminderManagementModalProps> = (
               },
             ]}>
             <Text style={[styles.formTitle, { color: themeColors.primary }]}>
-              {editingReminder ? '✏️ Edit Tagihan Rutin' : '🔔 Tambah Tagihan Rutin Baru'}
+              {editingReminder ? 'Edit Tagihan Rutin' : 'Tambah Tagihan Rutin Baru'}
             </Text>
 
             <View style={styles.formRow}>
@@ -366,7 +366,7 @@ export const ReminderManagementModal: React.FC<ReminderManagementModalProps> = (
                               styles.statusBadgeText,
                               { color: isResolved ? '#10B981' : '#D97706' },
                             ]}>
-                            {isResolved ? '✓ Lunas Bulan Ini' : '⚠️ Perlu Dibayar'}
+                            {isResolved ? 'Lunas Bulan Ini' : 'Perlu Dibayar'}
                           </Text>
                         </View>
                         {!item.isActive && (

@@ -89,7 +89,7 @@ yarn-error.log*
 
 # Documentation & Tracking
 docs/
-PROGRESS.md
+AGENTS.md
 
 # Editor & OS files
 .vscode/
@@ -103,3 +103,4 @@ ehthumbs.db
 supabase/.temp/
 supabase/.branches/
 
+AGENTS.md

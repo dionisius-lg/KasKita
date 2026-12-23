@@ -94,7 +94,7 @@ export const GenesisScreen: React.FC = () => {
             },
           ]}>
           <Text style={[styles.noticeBadge, { color: themeColors.primary }]}>
-            ⭐ MODE GENESIS (AKUN PERTAMA)
+            MODE GENESIS (AKUN PERTAMA)
           </Text>
           <Text style={[styles.noticeText, { color: themeColors.text }]}>
             Akun pertama yang didaftarkan akan menjadi{' '}

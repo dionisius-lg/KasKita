@@ -180,12 +180,12 @@ export const DashboardScreen: React.FC = () => {
     if (res.success) {
       await loadDashboardData();
       Alert.alert(
-        'Sinkronisasi Berhasil 🎉',
+        'Sinkronisasi Berhasil',
         'Data kas keluarga telah tersinkronisasi dengan server cloud Supabase.'
       );
     } else {
       Alert.alert(
-        'Sinkronisasi Tertunda ⚠️',
+        'Sinkronisasi Tertunda',
         `${res.error || 'Gagal sinkronisasi data'}. Data Anda tetap tersimpan dengan aman di database lokal HP.`
       );
     }
@@ -204,7 +204,7 @@ export const DashboardScreen: React.FC = () => {
       });
     } else {
       Alert.alert(
-        'Semua Tagihan Selesai 🎉',
+        'Semua Tagihan Selesai',
         'Tidak ada pengingat tagihan aktif yang tertunda untuk bulan ini.'
       );
     }

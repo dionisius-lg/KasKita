@@ -42,7 +42,7 @@ export const TargetBudgetModal: React.FC<TargetBudgetModalProps> = ({
     }
     setTargetBudget(currentNumeric);
     Alert.alert(
-      'Target Anggaran Disimpan 🎉',
+      'Target Anggaran Disimpan',
       `Target pengeluaran bulanan keluarga telah diatur menjadi ${formatRupiah(currentNumeric)} (Estimasi ${formatRupiah(estimatedDaily)} / hari).`
     );
     onClose();
@@ -65,7 +65,7 @@ export const TargetBudgetModal: React.FC<TargetBudgetModalProps> = ({
             },
           ]}>
           <Text style={[styles.title, { color: themeColors.text }]}>
-            🎯 Atur Target Anggaran Bulanan
+            Atur Target Anggaran Bulanan
           </Text>
           <Text style={[styles.subtitle, { color: themeColors.textSecondary }]}>
             Tentukan plafon pengeluaran maksimal keluarga per siklus bulanan:

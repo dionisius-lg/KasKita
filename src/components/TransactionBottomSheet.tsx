@@ -16,6 +16,7 @@ import {
   Alert,
   useColorScheme,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   launchCamera,
   launchImageLibrary,
@@ -33,19 +34,16 @@ import {
   resolveReminderForMonth,
 } from '../database';
 import { BudgetLimitBlockerModal, BudgetLimitDetails } from './BudgetLimitBlockerModal';
+import { DatePickerModal } from './DatePickerModal';
 import { getCycleDateRange } from '../utils/budgetCalculator';
 import { Colors, Spacing, BorderRadius } from '../theme';
 import {
   CloseIcon,
-  CalendarIcon,
-  CameraIcon,
-  ImageIcon,
   TrashIcon,
   ChevronUpIcon,
   ChevronDownIcon,
-  CheckIcon,
 } from './Icons';
-import { formatRupiah, parseRupiah, formatDateIndo, toISODateString } from '../utils';
+import { formatRupiah, parseRupiah, formatDateIndo } from '../utils';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const COLLAPSED_HEIGHT = Math.round(SCREEN_HEIGHT * 0.58);
@@ -98,6 +96,7 @@ const DEFAULT_INCOME_CATEGORIES: DefaultCategoryItem[] = [
 const DEFAULT_WALLETS: DefaultWalletItem[] = [];
 
 export const TransactionBottomSheet: React.FC = () => {
+  const insets = useSafeAreaInsets();
   const isDark = useColorScheme() === 'dark';
   const theme = isDark ? Colors.dark : Colors.light;
 
@@ -116,8 +115,7 @@ export const TransactionBottomSheet: React.FC = () => {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('cat-makan');
   const [selectedWalletId, setSelectedWalletId] = useState<string>('w-bca');
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const [dateMode, setDateMode] = useState<'today' | 'yesterday' | 'custom'>('today');
-  const [customDateText, setCustomDateText] = useState<string>(toISODateString(new Date()));
+  const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
   const [note, setNote] = useState<string>('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -143,8 +141,7 @@ export const TransactionBottomSheet: React.FC = () => {
       setNote(initialParams?.note ?? '');
       setPhotoUri(initialParams?.imageUrl ?? null);
       setSelectedDate(initialParams?.date ?? new Date());
-      setDateMode('today');
-      setCustomDateText(toISODateString(initialParams?.date ?? new Date()));
+      setShowDatePicker(false);
 
       // Animate opening
       Animated.parallel([
@@ -279,27 +276,6 @@ export const TransactionBottomSheet: React.FC = () => {
     setRawAmount(numeric);
   };
 
-  const handleDateSelect = (mode: 'today' | 'yesterday' | 'custom') => {
-    setDateMode(mode);
-    const now = new Date();
-    if (mode === 'today') {
-      setSelectedDate(now);
-      setCustomDateText(toISODateString(now));
-    } else if (mode === 'yesterday') {
-      const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-      setSelectedDate(yesterday);
-      setCustomDateText(toISODateString(yesterday));
-    }
-  };
-
-  const handleCustomDateChange = (text: string) => {
-    setCustomDateText(text);
-    const parsed = new Date(text);
-    if (!isNaN(parsed.getTime())) {
-      setSelectedDate(parsed);
-    }
-  };
-
   const handleTakePhoto = async () => {
     try {
       const res = await launchCamera({
@@ -360,7 +336,7 @@ export const TransactionBottomSheet: React.FC = () => {
       }
 
       Alert.alert(
-        'Berhasil Disimpan! 🎉',
+        'Berhasil Disimpan',
         `${transactionType === 'expense' ? 'Pengeluaran' : 'Pemasukan'} ${formatRupiah(
           amountNum
         )} berhasil dicatat.`
@@ -457,6 +433,7 @@ export const TransactionBottomSheet: React.FC = () => {
             styles.sheetContainer,
             {
               height: animatedHeight,
+              paddingBottom: Math.max(insets.bottom, Spacing.sm),
               backgroundColor: theme.surface,
               borderColor: theme.border,
             },
@@ -470,10 +447,7 @@ export const TransactionBottomSheet: React.FC = () => {
           <View style={styles.headerRow}>
             <View style={styles.headerLeft}>
               <Text style={[styles.sheetTitle, { color: theme.text }]}>
-                {isExpanded ? 'Catat Transaksi Lengkap' : 'Tambah Transaksi'}
-              </Text>
-              <Text style={[styles.sheetSubtitle, { color: theme.textSecondary }]}>
-                {isExpanded ? 'Mode Detail & Foto' : 'Input Cepat (< 10 detik)'}
+                Tambah Transaksi
               </Text>
             </View>
 
@@ -530,7 +504,7 @@ export const TransactionBottomSheet: React.FC = () => {
                           : theme.textSecondary,
                     },
                   ]}>
-                  💸 Pengeluaran
+                  Pengeluaran
                 </Text>
               </TouchableOpacity>
 
@@ -557,7 +531,7 @@ export const TransactionBottomSheet: React.FC = () => {
                           : theme.textSecondary,
                     },
                   ]}>
-                  💰 Pemasukan
+                  Pemasukan
                 </Text>
               </TouchableOpacity>
             </View>
@@ -636,7 +610,6 @@ export const TransactionBottomSheet: React.FC = () => {
                             : theme.border,
                         },
                       ]}>
-                      <Text style={styles.categoryChipIcon}>{cat.icon}</Text>
                       <Text
                         style={[
                           styles.categoryChipText,
@@ -692,9 +665,6 @@ export const TransactionBottomSheet: React.FC = () => {
                           borderColor: isSelected ? theme.primary : theme.border,
                         },
                       ]}>
-                      {isSelected ? (
-                        <CheckIcon color={theme.primary} size={16} />
-                      ) : null}
                       <Text
                         style={[
                           styles.walletChipText,
@@ -721,9 +691,8 @@ export const TransactionBottomSheet: React.FC = () => {
                   { backgroundColor: isDark ? '#1E293B' : '#F8FAFC', borderColor: theme.border },
                 ]}>
                 <View style={styles.expandPromptLeft}>
-                  <CalendarIcon color={theme.primary} size={18} />
                   <Text style={[styles.expandPromptText, { color: theme.text }]}>
-                    Tambah Tanggal Backdate, Catatan & Foto
+                    Tambah tanggal, catatan & foto
                   </Text>
                 </View>
                 <ChevronUpIcon color={theme.primary} size={18} />
@@ -733,84 +702,25 @@ export const TransactionBottomSheet: React.FC = () => {
             {/* Expanded section (date, note, receipt photo) */}
             {isExpanded ? (
               <View style={styles.expandedSectionContainer}>
-                {/* Transaction date (supports backdating) */}
+                {/* Transaction date (DatePicker, defaults to today) */}
                 <View style={styles.inputSection}>
                   <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
-                    TANGGAL TRANSAKSI (BACKDATE)
+                    TANGGAL TRANSAKSI
                   </Text>
-                  <View style={styles.dateModeRow}>
-                    <TouchableOpacity
-                      onPress={() => handleDateSelect('today')}
-                      style={[
-                        styles.dateModeChip,
-                        dateMode === 'today' && {
-                          backgroundColor: theme.primary,
-                          borderColor: theme.primary,
-                        },
-                      ]}>
-                      <Text
-                        style={[
-                          styles.dateModeText,
-                          { color: dateMode === 'today' ? '#FFF' : theme.textSecondary },
-                        ]}>
-                        Hari Ini
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => handleDateSelect('yesterday')}
-                      style={[
-                        styles.dateModeChip,
-                        dateMode === 'yesterday' && {
-                          backgroundColor: theme.primary,
-                          borderColor: theme.primary,
-                        },
-                      ]}>
-                      <Text
-                        style={[
-                          styles.dateModeText,
-                          { color: dateMode === 'yesterday' ? '#FFF' : theme.textSecondary },
-                        ]}>
-                        Kemarin
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => handleDateSelect('custom')}
-                      style={[
-                        styles.dateModeChip,
-                        dateMode === 'custom' && {
-                          backgroundColor: theme.primary,
-                          borderColor: theme.primary,
-                        },
-                      ]}>
-                      <Text
-                        style={[
-                          styles.dateModeText,
-                          { color: dateMode === 'custom' ? '#FFF' : theme.textSecondary },
-                        ]}>
-                        Pilih Tanggal
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  <View
+                  <TouchableOpacity
+                    onPress={() => setShowDatePicker(true)}
+                    activeOpacity={0.7}
                     style={[
                       styles.dateInputWrapper,
                       { backgroundColor: isDark ? '#0F172A' : '#F8FAFC', borderColor: theme.border },
                     ]}>
-                    <CalendarIcon color={theme.textSecondary} size={20} />
-                    <TextInput
-                      value={customDateText}
-                      onChangeText={handleCustomDateChange}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={theme.textSecondary}
-                      style={[styles.dateInput, { color: theme.text }]}
-                    />
-                    <Text style={[styles.dateFormattedText, { color: theme.primary }]}>
+                    <Text style={[styles.dateFormattedText, { color: theme.text }]}>
                       {formatDateIndo(selectedDate)}
                     </Text>
-                  </View>
+                    <Text style={[styles.dateChangeText, { color: theme.primary }]}>
+                      Ubah
+                    </Text>
+                  </TouchableOpacity>
                 </View>
 
                 {/* Transaction note */}
@@ -861,9 +771,8 @@ export const TransactionBottomSheet: React.FC = () => {
                           styles.photoActionButton,
                           { backgroundColor: isDark ? '#0F172A' : '#F1F5F9', borderColor: theme.border },
                         ]}>
-                        <CameraIcon color={theme.primary} size={22} />
                         <Text style={[styles.photoActionText, { color: theme.text }]}>
-                          Ambil Foto
+                          Kamera
                         </Text>
                       </TouchableOpacity>
 
@@ -874,9 +783,8 @@ export const TransactionBottomSheet: React.FC = () => {
                           styles.photoActionButton,
                           { backgroundColor: isDark ? '#0F172A' : '#F1F5F9', borderColor: theme.border },
                         ]}>
-                        <ImageIcon color={theme.primary} size={22} />
                         <Text style={[styles.photoActionText, { color: theme.text }]}>
-                          Pilih Galeri
+                          Galeri
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -918,6 +826,13 @@ export const TransactionBottomSheet: React.FC = () => {
         details={blockerDetails}
         onConfirm={handleConfirmOverBudget}
         onCancel={handleCancelOverBudget}
+      />
+
+      <DatePickerModal
+        visible={showDatePicker}
+        value={selectedDate}
+        onSelect={setSelectedDate}
+        onClose={() => setShowDatePicker(false)}
       />
     </Modal>
   );
@@ -1135,14 +1050,15 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.md,
     paddingHorizontal: Spacing.md,
     minHeight: 48,
+    justifyContent: 'space-between',
     gap: 8,
   },
-  dateInput: {
-    flex: 1,
-    fontSize: 14,
-  },
   dateFormattedText: {
-    fontSize: 12,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  dateChangeText: {
+    fontSize: 13,
     fontWeight: '600',
   },
   noteInput: {
