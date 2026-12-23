@@ -74,7 +74,7 @@ export const SettingsScreen: React.FC = () => {
           onPress: async () => {
             const res = await cleanupOldReceiptPhotos(90);
             Alert.alert(
-              'Pembersihan Selesai 🎉',
+              'Pembersihan Selesai',
               `Sebanyak ${res.cleanedCount} foto struk kadaluarsa berhasil dibersihkan dari penyimpanan HP & cloud Supabase.`
             );
           },
@@ -297,7 +297,7 @@ export const SettingsScreen: React.FC = () => {
               onPress={handleManualCleanup}>
               <View style={styles.menuItemTextContainer}>
                 <Text style={[styles.menuItemDesc, { color: themeColors.primary, fontWeight: '600' }]}>
-                  ⚡ Bersihkan Foto Kadaluarsa Sekarang
+                  Bersihkan Foto Kadaluarsa Sekarang
                 </Text>
               </View>
               <Text style={{ color: themeColors.primary }}>›</Text>
@@ -331,9 +331,9 @@ export const SettingsScreen: React.FC = () => {
               onPress={async () => {
                 const res = await performSync();
                 if (res.success) {
-                  Alert.alert('Sinkronisasi Sukses 🎉', 'Semua data telah sinkron dengan server Supabase.');
+                  Alert.alert('Sinkronisasi Sukses', 'Semua data telah sinkron dengan server Supabase.');
                 } else {
-                  Alert.alert('Gagal Sinkron ⚠️', res.error || 'Periksa koneksi internet Anda.');
+                  Alert.alert('Gagal Sinkron', res.error || 'Periksa koneksi internet Anda.');
                 }
               }}>
               <Text style={styles.menuItemEmoji}>☁️</Text>

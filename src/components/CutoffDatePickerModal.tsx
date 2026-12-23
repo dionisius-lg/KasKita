@@ -34,7 +34,7 @@ export const CutoffDatePickerModal: React.FC<CutoffDatePickerModalProps> = ({
   const handleSave = () => {
     setCutoffDay(selectedDay);
     Alert.alert(
-      'Tanggal Cut-off Tersimpan 🎉',
+      'Tanggal Cut-off Tersimpan',
       `Siklus keuangan bulanan keluarga sekarang dihitung mulai setiap tanggal ${selectedDay}.`
     );
     onClose();
@@ -57,7 +57,7 @@ export const CutoffDatePickerModal: React.FC<CutoffDatePickerModalProps> = ({
             },
           ]}>
           <Text style={[styles.title, { color: themeColors.text }]}>
-            📅 Atur Tanggal Cut-off Siklus Bulanan
+            Atur Tanggal Cut-off Siklus Bulanan
           </Text>
           <Text style={[styles.subtitle, { color: themeColors.textSecondary }]}>
             Pilih tanggal dimulainya siklus pengeluaran dan perhitungan anggaran bulanan keluarga Anda:

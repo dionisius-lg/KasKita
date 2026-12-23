@@ -212,7 +212,7 @@ export const WalletManagementModal: React.FC<WalletManagementModalProps> = ({
               },
             ]}>
             <Text style={[styles.formTitle, { color: themeColors.primary }]}>
-              {editingWallet ? '✏️ Edit Nama Dompet' : '💳 Tambah Dompet / Rekening Baru'}
+              {editingWallet ? 'Edit Nama Dompet' : 'Tambah Dompet / Rekening Baru'}
             </Text>
 
             <View style={styles.formRow}>

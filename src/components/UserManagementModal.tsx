@@ -117,7 +117,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
           permissions,
         });
         Alert.alert(
-          'Sukses 🎉',
+          'Sukses',
           `Akun ${formEmail.trim()} berhasil ditambahkan sebagai ${
             formRole === 'admin' ? 'Super Admin' : 'Anggota Keluarga'
           }.`

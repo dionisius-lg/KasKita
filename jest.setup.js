@@ -35,6 +35,9 @@ jest.mock('@nozbe/watermelondb/adapters/sqlite', () => {
     update: jest.fn().mockResolvedValue({}),
     destroyPermanently: jest.fn().mockResolvedValue(undefined),
     markAsDeleted: jest.fn().mockResolvedValue(undefined),
+    getLocal: jest.fn().mockResolvedValue(undefined),
+    setLocal: jest.fn().mockResolvedValue(undefined),
+    removeLocal: jest.fn().mockResolvedValue(undefined),
   }));
 });
 
