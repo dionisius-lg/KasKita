@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Colors, Spacing, BorderRadius } from '../../theme';
 import { AppHeader } from '../../components/AppHeader';
+import { PressableScale } from '../../components/PressableScale';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useSyncStore } from '../../store/useSyncStore';

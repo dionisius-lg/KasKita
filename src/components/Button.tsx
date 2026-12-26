@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  TouchableOpacity,
   Text,
   StyleSheet,
   ActivityIndicator,
@@ -9,6 +8,7 @@ import {
   useColorScheme,
 } from 'react-native';
 import { Colors, BorderRadius, Spacing } from '../theme';
+import { PressableScale } from './PressableScale';
 
 interface ButtonProps {
   title: string;
@@ -76,7 +76,7 @@ export const Button: React.FC<ButtonProps> = ({
   };
 
   return (
-    <TouchableOpacity
+    <PressableScale
       testID={testID}
       activeOpacity={0.8}
       onPress={onPress}
@@ -97,7 +97,7 @@ export const Button: React.FC<ButtonProps> = ({
           {title}
         </Text>
       )}
-    </TouchableOpacity>
+    </PressableScale>
   );
 };
 

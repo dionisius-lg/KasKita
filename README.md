@@ -1,97 +1,95 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# KasKita — Offline-First Family Finance Tracker
 
-# Getting Started
+**KasKita** (*Kas Keluarga Kita*) is an offline-first mobile application built with **Bare React Native CLI**, **WatermelonDB**, and **Supabase** for managing shared household finances. It works 100% offline on the device and synchronizes automatically to the cloud when an internet connection is available.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+---
 
-## Step 1: Start Metro
+## Features
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+- **Offline-First Shared Ledger:** Record expenses, income, and inter-wallet transfers without requiring an active internet connection.
+- **Multi-Wallet & Balance Reconciliation:** Manage multiple accounts (bank, cash, e-wallet) with automatic balance updates and post-sync reconciliation.
+- **Custom Cut-Off Cycle & Budget Alerts:** Track monthly spending against a configurable cut-off day and target budget, with an in-app full-screen warning modal when the budget limit is reached.
+- **History & Reports:** Filterable monthly transaction history with lazy loading, swipe navigation between months, edit/delete support, and category-based expense breakdowns.
+- **Receipt Photos & Auto-Cleanup:** Attach camera/gallery receipt photos that upload asynchronously in the background, with optional 90-day auto-cleanup to preserve cloud storage quota.
+- **Genesis Admin & Role-Based Access:** One-time Super Admin setup on first launch, with per-member permission controls and password recovery via deep link (`kaskita://reset-password`).
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+---
 
-```sh
-# Using npm
+## Tech Stack
+
+- **Framework:** React Native CLI (Bare workflow, no Expo)
+- **Language:** TypeScript (Strict Mode)
+- **Local Database:** WatermelonDB (SQLite + JSI)
+- **State Management:** Zustand (with WatermelonDB `localStorage` persistence)
+- **Backend / Cloud:** Supabase (Auth, PostgreSQL + RLS, RPC Sync, Storage)
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **Node.js** >= 22.11.0
+- **JDK 17**
+- **Android Studio** & Android SDK (`ANDROID_HOME` configured)
+
+### 1. Install Dependencies
+
+```bash
+npm install
+```
+
+### 2. Configure Supabase
+
+1. Create a new project at [supabase.com](https://supabase.com).
+2. Apply the database schema using **Supabase CLI** (recommended):
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <your-project-id>
+   npx supabase db push
+   ```
+   *(Alternatively, you can copy and run [`supabase/schema.sql`](supabase/schema.sql) manually in the Supabase **SQL Editor**.)*
+3. Under **Authentication → URL Configuration**, add `kaskita://reset-password` to **Redirect URLs** (for password reset deep linking).
+4. Copy `.env.example` to `.env` and fill in your Supabase credentials:
+
+```bash
+cp .env.example .env
+```
+
+```env
+SUPABASE_URL=https://<your-project-id>.supabase.co
+SUPABASE_ANON_KEY=<your-publishable-or-anon-key>
+```
+
+### 3. Run the App
+
+Start Metro in one terminal:
+
+```bash
 npm start
-
-# OR using Yarn
-yarn start
 ```
 
-## Step 2: Build and run your app
+Run on Android in another terminal:
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
-
-### Android
-
-```sh
-# Using npm
+```bash
 npm run android
-
-# OR using Yarn
-yarn android
 ```
 
-### iOS
+### 4. Build Release APK (Android)
 
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
-
-```sh
-bundle install
+```bash
+cd android
+./gradlew clean
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
 ```
 
-Then, and every time you update your native dependencies, run:
+The generated APK will be located at:
+`android/app/build/outputs/apk/release/app-release.apk`
 
-```sh
-bundle exec pod install
+---
+
+## Testing
+
+```bash
+npm test
 ```
-
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
-
-```sh
-# Using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
-```
-
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
-
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
-
-## Step 3: Modify your app
-
-Now that you have successfully run the app, let's make changes!
-
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
-
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
-
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
-
-## Congratulations!
-
-You've successfully run and modified your React Native App.
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.

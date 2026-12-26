@@ -272,6 +272,8 @@ BEGIN
   IF changes->'transactions'->'updated' IS NOT NULL THEN
     FOR rec IN SELECT * FROM jsonb_array_elements(changes->'transactions'->'updated') LOOP
       UPDATE public.transactions SET
+        wallet_id = COALESCE(rec->>'wallet_id', wallet_id),
+        category_id = COALESCE(rec->>'category_id', category_id),
         amount = COALESCE((rec->>'amount')::NUMERIC, amount),
         date = COALESCE((rec->>'date')::BIGINT, date),
         note = COALESCE(rec->>'note', note),
@@ -330,16 +332,19 @@ VALUES ('receipts', 'receipts', true)
 ON CONFLICT (id) DO UPDATE SET public = true;
 
 -- Storage Policy: Authenticated users can upload and read
+DROP POLICY IF EXISTS "Allow authenticated uploads" ON storage.objects;
 CREATE POLICY "Allow authenticated uploads"
 ON storage.objects FOR INSERT
 TO authenticated
 WITH CHECK (bucket_id = 'receipts');
 
+DROP POLICY IF EXISTS "Allow public/authenticated read" ON storage.objects;
 CREATE POLICY "Allow public/authenticated read"
 ON storage.objects FOR SELECT
 TO public
 USING (bucket_id = 'receipts');
 
+DROP POLICY IF EXISTS "Allow authenticated delete" ON storage.objects;
 CREATE POLICY "Allow authenticated delete"
 ON storage.objects FOR DELETE
 TO authenticated
@@ -355,10 +360,15 @@ ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reminders ENABLE ROW LEVEL SECURITY;
 
 -- Allow full access for all authenticated family members
+DROP POLICY IF EXISTS "Family full access users" ON public.users;
 CREATE POLICY "Family full access users" ON public.users FOR ALL TO authenticated USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Family full access wallets" ON public.wallets;
 CREATE POLICY "Family full access wallets" ON public.wallets FOR ALL TO authenticated USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Family full access categories" ON public.categories;
 CREATE POLICY "Family full access categories" ON public.categories FOR ALL TO authenticated USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Family full access transactions" ON public.transactions;
 CREATE POLICY "Family full access transactions" ON public.transactions FOR ALL TO authenticated USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Family full access reminders" ON public.reminders;
 CREATE POLICY "Family full access reminders" ON public.reminders FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
 -- Allow public read on get_user_count for genesis check

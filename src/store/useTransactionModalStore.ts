@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 export interface TransactionModalParams {
+  editTransactionId?: string;
   type?: 'expense' | 'income';
   amount?: number;
   categoryId?: string;

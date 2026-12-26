@@ -28,6 +28,9 @@ import { database } from '../database';
 import {
   seedInitialDatabase,
   createTransaction,
+  updateTransaction,
+  deleteTransaction,
+  createTransfer,
   getCategories,
   getWallets,
   getCycleTransactionSummary,
@@ -46,8 +49,8 @@ import {
 import { formatRupiah, parseRupiah, formatDateIndo } from '../utils';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
-const COLLAPSED_HEIGHT = Math.round(SCREEN_HEIGHT * 0.58);
-const EXPANDED_HEIGHT = Math.round(SCREEN_HEIGHT * 0.90);
+const COLLAPSED_HEIGHT = Math.round(SCREEN_HEIGHT * 0.62);
+const EXPANDED_HEIGHT = SCREEN_HEIGHT;
 
 interface DefaultCategoryItem {
   id: string;
@@ -102,6 +105,7 @@ export const TransactionBottomSheet: React.FC = () => {
 
   const { isOpen, isExpanded, initialParams, closeModal, setExpanded } =
     useTransactionModalStore();
+  const isEditMode = !!initialParams?.editTransactionId;
   const { user } = useAuthStore();
   const { targetBudget, cutoffDay } = useSettingsStore();
 
@@ -110,10 +114,11 @@ export const TransactionBottomSheet: React.FC = () => {
   const [blockerDetails, setBlockerDetails] = useState<BudgetLimitDetails | null>(null);
 
   // Form states
-  const [transactionType, setTransactionType] = useState<'expense' | 'income'>('expense');
+  const [transactionType, setTransactionType] = useState<'expense' | 'income' | 'transfer'>('expense');
   const [rawAmount, setRawAmount] = useState<string>('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('cat-makan');
   const [selectedWalletId, setSelectedWalletId] = useState<string>('w-bca');
+  const [selectedDestinationWalletId, setSelectedDestinationWalletId] = useState<string>('w-cash');
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
   const [note, setNote] = useState<string>('');
@@ -184,7 +189,8 @@ export const TransactionBottomSheet: React.FC = () => {
     try {
       if (database) {
         await seedInitialDatabase(database);
-        const dbCats = await getCategories(transactionType, true);
+        const effectiveType = transactionType === 'transfer' ? 'expense' : transactionType;
+        const dbCats = await getCategories(effectiveType, true);
         if (dbCats && dbCats.length > 0) {
           const mapped: DefaultCategoryItem[] = dbCats.map((c) => ({
             id: c.id,
@@ -315,31 +321,57 @@ export const TransactionBottomSheet: React.FC = () => {
     try {
       // Persist transaction locally in WatermelonDB (offline-first)
       if (database) {
-        await createTransaction({
-          userId: user?.id || 'admin-local-id',
-          walletId: selectedWalletId,
-          categoryId: selectedCategoryId,
-          amount: amountNum,
-          date: selectedDate,
-          note: note.trim() || undefined,
-          imageUrl: photoUri || undefined,
-        });
+        if (isEditMode && initialParams?.editTransactionId) {
+          await updateTransaction({
+            id: initialParams.editTransactionId,
+            walletId: selectedWalletId,
+            categoryId: selectedCategoryId,
+            amount: amountNum,
+            date: selectedDate,
+            note: note.trim() || undefined,
+            imageUrl: photoUri || undefined,
+          });
+        } else if (transactionType === 'transfer') {
+          await createTransfer({
+            userId: user?.id || 'admin-local-id',
+            fromWalletId: selectedWalletId,
+            toWalletId: selectedDestinationWalletId,
+            amount: amountNum,
+            date: selectedDate,
+            note: note.trim() || undefined,
+          });
+        } else {
+          await createTransaction({
+            userId: user?.id || 'admin-local-id',
+            walletId: selectedWalletId,
+            categoryId: selectedCategoryId,
+            amount: amountNum,
+            date: selectedDate,
+            note: note.trim() || undefined,
+            imageUrl: photoUri || undefined,
+          });
 
-        if (initialParams?.reminderId) {
-          const currentYearMonth = new Date().toISOString().slice(0, 7);
-          try {
-            await resolveReminderForMonth(initialParams.reminderId, currentYearMonth);
-          } catch (remErr) {
-            console.warn('Failed to resolve reminder:', remErr);
+          if (initialParams?.reminderId) {
+            const currentYearMonth = new Date().toISOString().slice(0, 7);
+            try {
+              await resolveReminderForMonth(initialParams.reminderId, currentYearMonth);
+            } catch (remErr) {
+              console.warn('Failed to resolve reminder:', remErr);
+            }
           }
         }
       }
 
+      const successLabel = isEditMode
+        ? 'Perubahan transaksi'
+        : transactionType === 'expense'
+        ? 'Pengeluaran'
+        : transactionType === 'income'
+        ? 'Pemasukan'
+        : 'Transfer saldo';
       Alert.alert(
         'Berhasil Disimpan',
-        `${transactionType === 'expense' ? 'Pengeluaran' : 'Pemasukan'} ${formatRupiah(
-          amountNum
-        )} berhasil dicatat.`
+        `${successLabel} ${formatRupiah(amountNum)} berhasil ${isEditMode ? 'diperbarui' : 'dicatat'}.`
       );
 
       handleClose();
@@ -352,6 +384,32 @@ export const TransactionBottomSheet: React.FC = () => {
     }
   };
 
+  const handleDeleteInEditMode = () => {
+    if (!initialParams?.editTransactionId) return;
+    Alert.alert(
+      'Hapus Transaksi?',
+      'Yakin ingin menghapus catatan transaksi ini? Saldo dompet akan disesuaikan kembali.',
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Hapus',
+          style: 'destructive',
+          onPress: async () => {
+            setIsSubmitting(true);
+            try {
+              await deleteTransaction(initialParams.editTransactionId!);
+              handleClose();
+            } catch {
+              Alert.alert('Gagal', 'Tidak dapat menghapus transaksi.');
+            } finally {
+              setIsSubmitting(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleSave = async () => {
     const amountNum = parseRupiah(rawAmount);
     if (!amountNum || amountNum <= 0) {
@@ -359,7 +417,7 @@ export const TransactionBottomSheet: React.FC = () => {
       return;
     }
 
-    if (!selectedCategoryId) {
+    if (transactionType !== 'transfer' && !selectedCategoryId) {
       Alert.alert('Pilih Kategori', 'Silakan pilih kategori transaksi.');
       return;
     }
@@ -367,6 +425,17 @@ export const TransactionBottomSheet: React.FC = () => {
     if (!selectedWalletId) {
       Alert.alert('Pilih Dompet', 'Silakan pilih sumber dana/dompet.');
       return;
+    }
+
+    if (transactionType === 'transfer') {
+      if (!selectedDestinationWalletId) {
+        Alert.alert('Pilih Dompet Tujuan', 'Silakan pilih dompet tujuan transfer.');
+        return;
+      }
+      if (selectedWalletId === selectedDestinationWalletId) {
+        Alert.alert('Dompet Sama', 'Dompet asal dan dompet tujuan harus berbeda.');
+        return;
+      }
     }
 
     // Verify budget limit and trigger full-screen blocker when remaining <= 0
@@ -433,7 +502,10 @@ export const TransactionBottomSheet: React.FC = () => {
             styles.sheetContainer,
             {
               height: animatedHeight,
+              paddingTop: isExpanded ? insets.top : 0,
               paddingBottom: Math.max(insets.bottom, Spacing.sm),
+              borderTopLeftRadius: isExpanded ? 0 : BorderRadius.xl,
+              borderTopRightRadius: isExpanded ? 0 : BorderRadius.xl,
               backgroundColor: theme.surface,
               borderColor: theme.border,
             },
@@ -447,7 +519,7 @@ export const TransactionBottomSheet: React.FC = () => {
           <View style={styles.headerRow}>
             <View style={styles.headerLeft}>
               <Text style={[styles.sheetTitle, { color: theme.text }]}>
-                Tambah Transaksi
+                {isEditMode ? 'Edit Transaksi' : 'Tambah Transaksi'}
               </Text>
             </View>
 
@@ -474,67 +546,114 @@ export const TransactionBottomSheet: React.FC = () => {
             </View>
           </View>
 
+          {/* Sticky Type Switcher: always visible above ScrollView */}
+          <View
+            style={[
+              styles.typeSwitcher,
+              {
+                backgroundColor: isDark ? '#0F172A' : '#F1F5F9',
+                marginHorizontal: Spacing.lg,
+              },
+            ]}>
+            <TouchableOpacity
+              disabled={isEditMode}
+              onPress={() => setTransactionType('expense')}
+              activeOpacity={0.8}
+              style={[
+                styles.typeTab,
+                isEditMode && transactionType !== 'expense' && { opacity: 0.45 },
+                transactionType === 'expense' && {
+                  backgroundColor: theme.danger,
+                  shadowColor: theme.danger,
+                  shadowOpacity: 0.3,
+                  shadowRadius: 4,
+                  elevation: 3,
+                },
+              ]}>
+              <Text
+                style={[
+                  styles.typeTabText,
+                  {
+                    color:
+                      transactionType === 'expense'
+                        ? '#FFFFFF'
+                        : theme.textSecondary,
+                  },
+                ]}>
+                Pengeluaran
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              disabled={isEditMode}
+              onPress={() => setTransactionType('income')}
+              activeOpacity={0.8}
+              style={[
+                styles.typeTab,
+                isEditMode && transactionType !== 'income' && { opacity: 0.45 },
+                transactionType === 'income' && {
+                  backgroundColor: theme.primary,
+                  shadowColor: theme.primary,
+                  shadowOpacity: 0.3,
+                  shadowRadius: 4,
+                  elevation: 3,
+                },
+              ]}>
+              <Text
+                style={[
+                  styles.typeTabText,
+                  {
+                    color:
+                      transactionType === 'income'
+                        ? '#FFFFFF'
+                        : theme.textSecondary,
+                  },
+                ]}>
+                Pemasukan
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              disabled={isEditMode}
+              onPress={() => {
+                setTransactionType('transfer');
+                const altWallet = wallets.find((w) => w.id !== selectedWalletId);
+                if (altWallet && selectedDestinationWalletId === selectedWalletId) {
+                  setSelectedDestinationWalletId(altWallet.id);
+                }
+              }}
+              activeOpacity={0.8}
+              style={[
+                styles.typeTab,
+                isEditMode && transactionType !== 'transfer' && { opacity: 0.45 },
+                transactionType === 'transfer' && {
+                  backgroundColor: theme.primary,
+                  shadowColor: theme.primary,
+                  shadowOpacity: 0.3,
+                  shadowRadius: 4,
+                  elevation: 3,
+                },
+              ]}>
+              <Text
+                style={[
+                  styles.typeTabText,
+                  {
+                    color:
+                      transactionType === 'transfer'
+                        ? '#FFFFFF'
+                        : theme.textSecondary,
+                  },
+                ]}>
+                Transfer
+              </Text>
+            </TouchableOpacity>
+          </View>
+
           <ScrollView
             style={styles.scrollContent}
             contentContainerStyle={styles.scrollContainer}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled">
-            {/* Type switcher: Expense vs Income */}
-            <View style={[styles.typeSwitcher, { backgroundColor: isDark ? '#0F172A' : '#F1F5F9' }]}>
-              <TouchableOpacity
-                onPress={() => setTransactionType('expense')}
-                activeOpacity={0.8}
-                style={[
-                  styles.typeTab,
-                  transactionType === 'expense' && {
-                    backgroundColor: theme.danger,
-                    shadowColor: theme.danger,
-                    shadowOpacity: 0.3,
-                    shadowRadius: 4,
-                    elevation: 3,
-                  },
-                ]}>
-                <Text
-                  style={[
-                    styles.typeTabText,
-                    {
-                      color:
-                        transactionType === 'expense'
-                          ? '#FFFFFF'
-                          : theme.textSecondary,
-                    },
-                  ]}>
-                  Pengeluaran
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => setTransactionType('income')}
-                activeOpacity={0.8}
-                style={[
-                  styles.typeTab,
-                  transactionType === 'income' && {
-                    backgroundColor: theme.primary,
-                    shadowColor: theme.primary,
-                    shadowOpacity: 0.3,
-                    shadowRadius: 4,
-                    elevation: 3,
-                  },
-                ]}>
-                <Text
-                  style={[
-                    styles.typeTabText,
-                    {
-                      color:
-                        transactionType === 'income'
-                          ? '#FFFFFF'
-                          : theme.textSecondary,
-                    },
-                  ]}>
-                  Pemasukan
-                </Text>
-              </TouchableOpacity>
-            </View>
 
             {/* Amount input (auto-formatted currency, numeric keypad) */}
             <View style={styles.inputSection}>
@@ -572,7 +691,8 @@ export const TransactionBottomSheet: React.FC = () => {
               </View>
             </View>
 
-            {/* Category selector (horizontal chip scroll) */}
+            {/* Category selector (horizontal chip scroll) - hidden for transfers */}
+            {transactionType !== 'transfer' ? (
             <View style={styles.inputSection}>
               <View style={styles.sectionHeaderRow}>
                 <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
@@ -629,12 +749,13 @@ export const TransactionBottomSheet: React.FC = () => {
                 })}
               </ScrollView>
             </View>
+            ) : null}
 
             {/* Wallet / funding source selector */}
             <View style={styles.inputSection}>
               <View style={styles.sectionHeaderRow}>
                 <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
-                  SUMBER DANA / DOMPET
+                  {transactionType === 'transfer' ? 'DARI DOMPET' : 'SUMBER DANA / DOMPET'}
                 </Text>
                 <Text style={[styles.sectionHint, { color: theme.textSecondary }]}>
                   Saldo:{' '}
@@ -680,6 +801,59 @@ export const TransactionBottomSheet: React.FC = () => {
                 })}
               </ScrollView>
             </View>
+
+            {/* Destination wallet selector for transfers */}
+            {transactionType === 'transfer' ? (
+              <View style={styles.inputSection}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                    KE DOMPET TUJUAN
+                  </Text>
+                  <Text style={[styles.sectionHint, { color: theme.textSecondary }]}>
+                    Saldo:{' '}
+                    {formatRupiah(
+                      wallets.find((w) => w.id === selectedDestinationWalletId)?.balance || 0
+                    )}
+                  </Text>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chipsScroll}>
+                  {wallets.map((wallet) => {
+                    const isSelected = selectedDestinationWalletId === wallet.id;
+                    return (
+                      <TouchableOpacity
+                        key={`dest-${wallet.id}`}
+                        onPress={() => setSelectedDestinationWalletId(wallet.id)}
+                        activeOpacity={0.7}
+                        style={[
+                          styles.walletChip,
+                          {
+                            backgroundColor: isSelected
+                              ? theme.primary + '20'
+                              : isDark
+                              ? '#1E293B'
+                              : '#F1F5F9',
+                            borderColor: isSelected ? theme.primary : theme.border,
+                          },
+                        ]}>
+                        <Text
+                          style={[
+                            styles.walletChipText,
+                            {
+                              color: isSelected ? theme.primary : theme.text,
+                              fontWeight: isSelected ? '700' : '500',
+                            },
+                          ]}>
+                          {wallet.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
 
             {/* Expand toggle button (shown while collapsed) */}
             {!isExpanded ? (
@@ -810,11 +984,27 @@ export const TransactionBottomSheet: React.FC = () => {
                 <Text style={styles.saveButtonText}>
                   {isSubmitting
                     ? 'Menyimpan...'
-                    : `Simpan ${
-                        transactionType === 'expense' ? 'Pengeluaran' : 'Pemasukan'
-                      }`}
+                    : isEditMode
+                    ? 'Simpan Perubahan'
+                    : transactionType === 'expense'
+                    ? 'Simpan Pengeluaran'
+                    : transactionType === 'income'
+                    ? 'Simpan Pemasukan'
+                    : 'Simpan Transfer'}
                 </Text>
               </TouchableOpacity>
+
+              {isEditMode ? (
+                <TouchableOpacity
+                  onPress={handleDeleteInEditMode}
+                  disabled={isSubmitting}
+                  activeOpacity={0.75}
+                  style={styles.deleteInEditButton}>
+                  <Text style={[styles.deleteInEditText, { color: theme.danger }]}>
+                    Hapus Transaksi
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           </ScrollView>
         </Animated.View>
@@ -1129,5 +1319,14 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 16,
+  },
+  deleteInEditButton: {
+    marginTop: Spacing.sm,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  deleteInEditText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });
