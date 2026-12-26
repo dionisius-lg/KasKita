@@ -15,6 +15,7 @@ import {
   seedInitialDatabase,
   Category,
   Transaction,
+  isTransferCategory,
 } from '../../database';
 import {
   getCycleDateRange,
@@ -92,6 +93,9 @@ export const ReportsScreen: React.FC = () => {
         let total = 0;
 
         for (const trx of cycleTransactions) {
+          if (isTransferCategory(trx.categoryId)) {
+            continue;
+          }
           try {
             const cat = await catCollection.find(trx.categoryId);
             if (cat.type === 'expense') {
@@ -198,7 +202,7 @@ export const ReportsScreen: React.FC = () => {
             {formatRupiah(totalExpense)}
           </Text>
           <Text style={[styles.summaryNote, { color: themeColors.textSecondary }]}>
-            Termasuk jatah istri & tabungan yang dialokasikan keluar dari kas bersama.
+            Mencakup seluruh pengeluaran dan alokasi dana keluar dari kas bersama.
           </Text>
 
           {/* MULTI-SEGMENT PROPORTION BAR */}

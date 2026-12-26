@@ -1,6 +1,8 @@
 import { Q } from '@nozbe/watermelondb';
 import { database } from '../index';
 import { Transaction, Wallet, Category } from '../models';
+import { supabase } from '../../services/supabase';
+import { extractStoragePath } from '../../services/photoService';
 
 export interface CreateTransactionDTO {
   userId: string;
@@ -17,6 +19,91 @@ export interface TransactionSummary {
   totalIncome: number;
   count: number;
 }
+
+export const TRANSFER_CATEGORY_IDS = {
+  OUT: 'cat-transfer-out',
+  IN: 'cat-transfer-in',
+} as const;
+
+export const isTransferCategory = (categoryId: string): boolean =>
+  categoryId === TRANSFER_CATEGORY_IDS.OUT || categoryId === TRANSFER_CATEGORY_IDS.IN;
+
+export interface CreateTransferDTO {
+  userId: string;
+  fromWalletId: string;
+  toWalletId: string;
+  amount: number;
+  date?: Date;
+  note?: string;
+}
+
+/**
+ * Transfers funds between two wallets atomically without counting toward income or expense totals.
+ */
+export const createTransfer = async (dto: CreateTransferDTO): Promise<void> => {
+  const amount = Math.abs(dto.amount);
+  const trxDate = dto.date || new Date();
+
+  if (dto.fromWalletId === dto.toWalletId) {
+    throw new Error('Dompet asal dan tujuan tidak boleh sama.');
+  }
+
+  await database.write(async () => {
+    const catCollection = database.get<Category>('categories');
+    const walletCollection = database.get<Wallet>('wallets');
+    const trxCollection = database.get<Transaction>('transactions');
+
+    // Ensure system transfer categories exist (kept inactive so they do not appear in user category pickers)
+    const ensureTransferCat = async (id: string, name: string, type: 'expense' | 'income') => {
+      const existing = await catCollection.find(id).catch(() => null);
+      if (!existing) {
+        await catCollection.create((c) => {
+          c._raw.id = id;
+          c.name = name;
+          c.groupName = 'Transfer';
+          c.type = type;
+          c.isActive = false;
+        });
+      }
+    };
+
+    await ensureTransferCat(TRANSFER_CATEGORY_IDS.OUT, 'Transfer Keluar', 'expense');
+    await ensureTransferCat(TRANSFER_CATEGORY_IDS.IN, 'Transfer Masuk', 'income');
+
+    const fromWallet = await walletCollection.find(dto.fromWalletId);
+    const toWallet = await walletCollection.find(dto.toWalletId);
+
+    await fromWallet.update((w) => {
+      w.currentBalance = (w.currentBalance || 0) - amount;
+    });
+    await toWallet.update((w) => {
+      w.currentBalance = (w.currentBalance || 0) + amount;
+    });
+
+    const userNote = dto.note?.trim();
+    await trxCollection.create((trx) => {
+      trx.userId = dto.userId;
+      trx.walletId = dto.fromWalletId;
+      trx.categoryId = TRANSFER_CATEGORY_IDS.OUT;
+      trx.amount = amount;
+      trx.date = trxDate;
+      trx.note = userNote
+        ? `Transfer ke ${toWallet.name}: ${userNote}`
+        : `Transfer ke ${toWallet.name}`;
+    });
+
+    await trxCollection.create((trx) => {
+      trx.userId = dto.userId;
+      trx.walletId = dto.toWalletId;
+      trx.categoryId = TRANSFER_CATEGORY_IDS.IN;
+      trx.amount = amount;
+      trx.date = trxDate;
+      trx.note = userNote
+        ? `Transfer dari ${fromWallet.name}: ${userNote}`
+        : `Transfer dari ${fromWallet.name}`;
+    });
+  });
+};
 
 /**
  * Creates a transaction locally in WatermelonDB and updates wallet balance atomically.
@@ -50,6 +137,92 @@ export const createTransaction = async (dto: CreateTransactionDTO): Promise<Tran
 
     return newTransaction;
   });
+};
+
+export interface UpdateTransactionDTO {
+  id: string;
+  walletId: string;
+  categoryId: string;
+  amount: number;
+  date: Date;
+  note?: string;
+  imageUrl?: string;
+}
+
+/**
+ * Update an existing transaction locally in WatermelonDB and reconcile wallet balances atomically.
+ * Disallows changing transaction type (expense <-> income) or editing transfer records.
+ * Best-effort cleanup of replaced/removed remote receipt photos in Supabase Storage.
+ */
+export const updateTransaction = async (dto: UpdateTransactionDTO): Promise<Transaction> => {
+  const newAmount = Math.abs(dto.amount);
+  let oldImageUrl: string | undefined;
+
+  const updated = await database.write(async () => {
+    const trxCollection = database.get<Transaction>('transactions');
+    const catCollection = database.get<Category>('categories');
+    const walletCollection = database.get<Wallet>('wallets');
+
+    const trx = await trxCollection.find(dto.id);
+    if (isTransferCategory(trx.categoryId)) {
+      throw new Error('Transaksi transfer tidak dapat diedit.');
+    }
+
+    const oldCategory = await catCollection.find(trx.categoryId);
+    const newCategory = await catCollection.find(dto.categoryId);
+    if (oldCategory.type !== newCategory.type) {
+      throw new Error('Tipe transaksi (Pengeluaran/Pemasukan) tidak dapat diubah saat edit.');
+    }
+
+    const isExpense = oldCategory.type === 'expense';
+    const oldAmount = Math.abs(trx.amount);
+    oldImageUrl = trx.imageUrl;
+
+    if (trx.walletId === dto.walletId) {
+      const wallet = await walletCollection.find(trx.walletId);
+      const oldImpact = isExpense ? -oldAmount : oldAmount;
+      const newImpact = isExpense ? -newAmount : newAmount;
+      const delta = newImpact - oldImpact;
+      if (delta !== 0) {
+        await wallet.update((w) => {
+          w.currentBalance = (w.currentBalance || 0) + delta;
+        });
+      }
+    } else {
+      const oldWallet = await walletCollection.find(trx.walletId);
+      const newWallet = await walletCollection.find(dto.walletId);
+      await oldWallet.update((w) => {
+        w.currentBalance = (w.currentBalance || 0) + (isExpense ? oldAmount : -oldAmount);
+      });
+      await newWallet.update((w) => {
+        w.currentBalance = (w.currentBalance || 0) + (isExpense ? -newAmount : newAmount);
+      });
+    }
+
+    await trx.update((t) => {
+      t.walletId = dto.walletId;
+      t.categoryId = dto.categoryId;
+      t.amount = newAmount;
+      t.date = dto.date;
+      t.note = dto.note?.trim() || undefined;
+      t.imageUrl = dto.imageUrl || undefined;
+    });
+
+    return trx;
+  });
+
+  // Best-effort cleanup of replaced/removed remote receipt photo
+  if (oldImageUrl && oldImageUrl.startsWith('http') && oldImageUrl !== dto.imageUrl) {
+    const oldPath = extractStoragePath(oldImageUrl);
+    if (oldPath) {
+      supabase.storage
+        .from('receipts')
+        .remove([oldPath])
+        .catch(() => undefined);
+    }
+  }
+
+  return updated;
 };
 
 /**
@@ -124,6 +297,9 @@ export const getCycleTransactionSummary = async (
   let totalIncome = 0;
 
   for (const trx of transactions) {
+    if (isTransferCategory(trx.categoryId)) {
+      continue;
+    }
     try {
       const category = await categoryCollection.find(trx.categoryId);
       if (category.type === 'expense') {

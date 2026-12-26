@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Colors, Spacing, BorderRadius } from '../../theme';
 import { AppHeader, SyncState } from '../../components/AppHeader';
+import { PressableScale } from '../../components/PressableScale';
 import { useTransactionModalStore } from '../../store/useTransactionModalStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useSyncStore } from '../../store/useSyncStore';
@@ -214,7 +215,7 @@ export const DashboardScreen: React.FC = () => {
     <View style={[styles.container, { backgroundColor: themeColors.background }]}>
       <AppHeader
         title="KasKita"
-        subtitle="Kas Keluarga Bersama"
+        subtitle="Kas Keluarga Kita"
         syncState={syncState}
         hasUnresolvedReminders={unresolvedReminders.length > 0}
         onSyncPress={handleSyncPress}
@@ -351,9 +352,8 @@ export const DashboardScreen: React.FC = () => {
 
         {/* REMINDER ALERT BANNER */}
         {unresolvedReminders.length > 0 && (
-          <TouchableOpacity
+          <PressableScale
             onPress={handleReminderPress}
-            activeOpacity={0.8}
             style={[
               styles.reminderBanner,
               {
@@ -373,7 +373,7 @@ export const DashboardScreen: React.FC = () => {
                 {unresolvedReminders[0].amount ? ` (${formatRupiah(unresolvedReminders[0].amount)})` : ''} jatuh tempo tgl {unresolvedReminders[0].dueDate}. Klik untuk bayar.
               </Text>
             </View>
-          </TouchableOpacity>
+          </PressableScale>
         )}
 
         {/* Recent transactions (latest 3) */}
