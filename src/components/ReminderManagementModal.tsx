@@ -7,9 +7,9 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Alert,
   useColorScheme,
 } from 'react-native';
+import { AppAlert as Alert } from '../store/useAlertStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Spacing, BorderRadius } from '../theme';
 import {
@@ -23,6 +23,7 @@ import {
   unresolveReminderForMonth,
 } from '../database/services/reminderService';
 import Reminder from '../database/models/Reminder';
+import { useSettingsStore, sortByOrder } from '../store/useSettingsStore';
 import { formatRupiah } from '../utils';
 
 interface ReminderManagementModalProps {
@@ -42,6 +43,7 @@ export const ReminderManagementModal: React.FC<ReminderManagementModalProps> = (
 
   const currentYearMonth = new Date().toISOString().slice(0, 7); // e.g. '2026-10'
 
+  const { setReminderOrder } = useSettingsStore();
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [isFormVisible, setIsFormVisible] = useState(false);
   const [editingReminder, setEditingReminder] = useState<Reminder | null>(null);
@@ -54,13 +56,27 @@ export const ReminderManagementModal: React.FC<ReminderManagementModalProps> = (
   const loadData = async () => {
     try {
       const data = await getReminders(false); // fetch all including inactive
-      setReminders(data);
+      const currentOrder = useSettingsStore.getState().reminderOrder;
+      setReminders(sortByOrder(data, currentOrder));
       if (onDataChanged) {
         onDataChanged();
       }
     } catch {
       Alert.alert('Gagal', 'Tidak dapat memuat data pengingat tagihan.');
     }
+  };
+
+  const handleMoveReminder = (reminderId: string, direction: 'up' | 'down') => {
+    const idx = reminders.findIndex((r) => r.id === reminderId);
+    if (idx === -1) return;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= reminders.length) return;
+
+    const nextIds = reminders.map((r) => r.id);
+    [nextIds[idx], nextIds[targetIdx]] = [nextIds[targetIdx], nextIds[idx]];
+    setReminderOrder(nextIds);
+    setReminders(sortByOrder(reminders, nextIds));
+    onDataChanged?.();
   };
 
   useEffect(() => {
@@ -325,7 +341,7 @@ export const ReminderManagementModal: React.FC<ReminderManagementModalProps> = (
               </Text>
             </View>
           ) : (
-            reminders.map((item) => {
+            reminders.map((item, idx) => {
               const isResolved = item.isResolvedForMonth(currentYearMonth);
               return (
                 <View
@@ -389,6 +405,38 @@ export const ReminderManagementModal: React.FC<ReminderManagementModalProps> = (
                   </View>
 
                   <View style={styles.reminderActions}>
+                    <TouchableOpacity
+                      disabled={idx === 0}
+                      style={[
+                        styles.actionIconButton,
+                        {
+                          backgroundColor: isDark ? '#1F2937' : '#F3F4F6',
+                          opacity: idx === 0 ? 0.3 : 1,
+                        },
+                      ]}
+                      onPress={() => handleMoveReminder(item.id, 'up')}
+                      accessibilityLabel={`Naikkan ${item.title}`}>
+                      <Text style={[styles.orderArrowText, { color: themeColors.text }]}>
+                        ▲
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      disabled={idx === reminders.length - 1}
+                      style={[
+                        styles.actionIconButton,
+                        {
+                          backgroundColor: isDark ? '#1F2937' : '#F3F4F6',
+                          opacity: idx === reminders.length - 1 ? 0.3 : 1,
+                        },
+                      ]}
+                      onPress={() => handleMoveReminder(item.id, 'down')}
+                      accessibilityLabel={`Turunkan ${item.title}`}>
+                      <Text style={[styles.orderArrowText, { color: themeColors.text }]}>
+                        ▼
+                      </Text>
+                    </TouchableOpacity>
+
                     {/* Toggle paid status */}
                     <TouchableOpacity
                       style={[
@@ -631,5 +679,9 @@ const styles = StyleSheet.create({
   },
   actionIcon: {
     fontSize: 13,
+  },
+  orderArrowText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

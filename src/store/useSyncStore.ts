@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { SyncState } from '../components/AppHeader';
 import { syncWithCloud, SyncResult } from '../services/syncService';
+import { useSettingsStore } from './useSettingsStore';
 
 export interface SyncStoreState {
   syncState: SyncState;
@@ -39,6 +40,10 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
     const result = await syncWithCloud();
 
     if (result.success) {
+      useSettingsStore
+        .getState()
+        .loadSyncedSettings()
+        .catch(() => undefined);
       set({
         syncState: 'synced',
         isSyncing: false,

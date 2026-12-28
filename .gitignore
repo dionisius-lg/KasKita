@@ -1,9 +1,7 @@
-# OSX
-#
+# macOS
 .DS_Store
 
-# Xcode
-#
+# Xcode / iOS
 build/
 *.pbxuser
 !default.pbxuser
@@ -22,8 +20,7 @@ DerivedData
 *.xcuserstate
 **/.xcode.env.local
 
-# Android/IntelliJ
-#
+# Android / IntelliJ
 build/
 .idea
 .gradle
@@ -42,36 +39,29 @@ keystore.properties
 *.aab
 *.ap_
 
-# node.js
-#
+# Node.js
 node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# fastlane
-#
-# It is recommended to not store the screenshots in the git repo. Instead, use fastlane to re-generate the
-# screenshots whenever they are needed.
-# For more information about the recommended setup visit:
-# https://docs.fastlane.tools/best-practices/source-control/
-
+# Fastlane
 **/fastlane/report.xml
 **/fastlane/Preview.html
 **/fastlane/screenshots
 **/fastlane/test_output
 
-# Bundle artifact
+# Bundle artifacts
 *.jsbundle
 
 # Ruby / CocoaPods
 **/Pods/
 /vendor/bundle/
 
-# Temporary files created by Metro to check the health of the file watcher
+# Metro bundler
 .metro-health-check*
 
-# testing
+# Testing
 /coverage
 
 # Yarn
@@ -87,8 +77,9 @@ yarn-error.log*
 .env.*
 !.env.example
 
-# Documentation & Tracking
+# Project Docs & Workspace Config
 docs/
+.agents/
 AGENTS.md
 
 # Editor & OS files
@@ -96,11 +87,10 @@ AGENTS.md
 Thumbs.db
 ehthumbs.db
 
-# Local Database & Supabase CLI
+# Local database, TypeScript cache & Supabase CLI
 *.db
 *.sqlite
 *.sqlite3
+*.tsbuildinfo
 supabase/.temp/
 supabase/.branches/
-
-AGENTS.md

@@ -10,8 +10,21 @@ export interface SyncResult {
   recalculatedWallets?: Record<string, number>;
 }
 
-export type SyncTable = 'users' | 'wallets' | 'categories' | 'transactions' | 'reminders';
-const SYNC_TABLES: SyncTable[] = ['users', 'wallets', 'categories', 'transactions', 'reminders'];
+export type SyncTable =
+  | 'users'
+  | 'wallets'
+  | 'categories'
+  | 'transactions'
+  | 'reminders'
+  | 'household_settings';
+const SYNC_TABLES: SyncTable[] = [
+  'users',
+  'wallets',
+  'categories',
+  'transactions',
+  'reminders',
+  'household_settings',
+];
 
 /**
  * Pull changes from Supabase:
@@ -51,6 +64,7 @@ export async function pullChangesFromSupabase({
     categories: { created: [], updated: [], deleted: [] },
     transactions: { created: [], updated: [], deleted: [] },
     reminders: { created: [], updated: [], deleted: [] },
+    household_settings: { created: [], updated: [], deleted: [] },
   };
 
   for (const table of SYNC_TABLES) {

@@ -6,13 +6,13 @@ import {
   ScrollView,
   TouchableOpacity,
   useColorScheme,
-  Alert,
 } from 'react-native';
+import { AppAlert as Alert } from '../../store/useAlertStore';
 import { Colors, Spacing, BorderRadius } from '../../theme';
 import { AppHeader, SyncState } from '../../components/AppHeader';
 import { PressableScale } from '../../components/PressableScale';
 import { useTransactionModalStore } from '../../store/useTransactionModalStore';
-import { useSettingsStore } from '../../store/useSettingsStore';
+import { useSettingsStore, sortByOrder } from '../../store/useSettingsStore';
 import { useSyncStore } from '../../store/useSyncStore';
 import {
   database,
@@ -49,7 +49,7 @@ export const DashboardScreen: React.FC = () => {
   const themeColors = isDark ? Colors.dark : Colors.light;
 
   const { syncState, performSync } = useSyncStore();
-  const { targetBudget, cutoffDay } = useSettingsStore();
+  const { targetBudget, cutoffDay, reminderOrder } = useSettingsStore();
 
   // Dynamic Dashboard States
   const [totalExpense, setTotalExpense] = useState<number>(0);
@@ -119,7 +119,7 @@ export const DashboardScreen: React.FC = () => {
         // Fetch unresolved reminders for the current month
         const currentYearMonth = new Date().toISOString().slice(0, 7);
         const unresolved = await getUnresolvedReminders(currentYearMonth);
-        setUnresolvedReminders(unresolved);
+        setUnresolvedReminders(sortByOrder(unresolved, reminderOrder));
       }
     } catch (e) {
       console.warn('Dashboard data fetch warning:', e);
@@ -134,21 +134,30 @@ export const DashboardScreen: React.FC = () => {
     let reminderSub: { unsubscribe: () => void } | null = null;
     try {
       if (database) {
-        trxSub = database
-          .get<Transaction>('transactions')
-          .query()
-          .observe()
-          .subscribe(() => {
-            loadDashboardData();
-          });
+        const handleDbChange = () => {
+          loadDashboardData();
+        };
+        trxSub =
+          typeof database.withChangesForTables === 'function'
+            ? database
+                .withChangesForTables(['transactions', 'wallets', 'categories'])
+                .subscribe(handleDbChange)
+            : database
+                .get<Transaction>('transactions')
+                .query()
+                .observe()
+                .subscribe(handleDbChange);
 
-        reminderSub = database
-          .get<Reminder>('reminders')
-          .query()
-          .observe()
-          .subscribe(() => {
-            loadDashboardData();
-          });
+        reminderSub =
+          typeof database.withChangesForTables === 'function'
+            ? database
+                .withChangesForTables(['reminders'])
+                .subscribe(handleDbChange)
+            : database
+                .get<Reminder>('reminders')
+                .query()
+                .observe()
+                .subscribe(handleDbChange);
       }
     } catch {
       // Ignore in mock environment
@@ -158,7 +167,7 @@ export const DashboardScreen: React.FC = () => {
       if (trxSub) trxSub.unsubscribe();
       if (reminderSub) reminderSub.unsubscribe();
     };
-  }, [cutoffDay]);
+  }, [cutoffDay, reminderOrder]);
 
   // Compute budget status via budgetCalculator
   const budgetStatus = calculateBudgetStatus(targetBudget, totalExpense, daysRemaining);

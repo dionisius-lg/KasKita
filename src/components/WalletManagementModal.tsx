@@ -7,9 +7,9 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Alert,
   useColorScheme,
 } from 'react-native';
+import { AppAlert as Alert } from '../store/useAlertStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Spacing, BorderRadius } from '../theme';
 import {
@@ -22,6 +22,7 @@ import {
   recalculateWalletBalance,
 } from '../database/services/walletService';
 import { Wallet } from '../database/models';
+import { useSettingsStore, sortByOrder } from '../store/useSettingsStore';
 import { formatRupiah } from '../utils';
 
 interface WalletManagementModalProps {
@@ -37,6 +38,7 @@ export const WalletManagementModal: React.FC<WalletManagementModalProps> = ({
   const isDark = useColorScheme() === 'dark';
   const themeColors = isDark ? Colors.dark : Colors.light;
 
+  const { setWalletOrder } = useSettingsStore();
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [isFormVisible, setIsFormVisible] = useState(false);
   const [editingWallet, setEditingWallet] = useState<Wallet | null>(null);
@@ -48,10 +50,23 @@ export const WalletManagementModal: React.FC<WalletManagementModalProps> = ({
   const loadData = async () => {
     try {
       const data = await getWallets(false); // Fetch all including inactive
-      setWallets(data);
+      const currentOrder = useSettingsStore.getState().walletOrder;
+      setWallets(sortByOrder(data, currentOrder));
     } catch {
       Alert.alert('Gagal', 'Tidak dapat memuat data dompet.');
     }
+  };
+
+  const handleMoveWallet = (walletId: string, direction: 'up' | 'down') => {
+    const idx = wallets.findIndex((w) => w.id === walletId);
+    if (idx === -1) return;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= wallets.length) return;
+
+    const nextIds = wallets.map((w) => w.id);
+    [nextIds[idx], nextIds[targetIdx]] = [nextIds[targetIdx], nextIds[idx]];
+    setWalletOrder(nextIds);
+    setWallets(sortByOrder(wallets, nextIds));
   };
 
   useEffect(() => {
@@ -290,7 +305,7 @@ export const WalletManagementModal: React.FC<WalletManagementModalProps> = ({
               </Text>
             </View>
           ) : (
-            wallets.map((item) => (
+            wallets.map((item, idx) => (
               <View
                 key={item.id}
                 style={[
@@ -324,6 +339,38 @@ export const WalletManagementModal: React.FC<WalletManagementModalProps> = ({
 
                 {/* Actions */}
                 <View style={styles.walletActions}>
+                  <TouchableOpacity
+                    disabled={idx === 0}
+                    style={[
+                      styles.actionIconButton,
+                      {
+                        backgroundColor: isDark ? '#1F2937' : '#F3F4F6',
+                        opacity: idx === 0 ? 0.3 : 1,
+                      },
+                    ]}
+                    onPress={() => handleMoveWallet(item.id, 'up')}
+                    accessibilityLabel={`Naikkan ${item.name}`}>
+                    <Text style={[styles.orderArrowText, { color: themeColors.text }]}>
+                      ▲
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    disabled={idx === wallets.length - 1}
+                    style={[
+                      styles.actionIconButton,
+                      {
+                        backgroundColor: isDark ? '#1F2937' : '#F3F4F6',
+                        opacity: idx === wallets.length - 1 ? 0.3 : 1,
+                      },
+                    ]}
+                    onPress={() => handleMoveWallet(item.id, 'down')}
+                    accessibilityLabel={`Turunkan ${item.name}`}>
+                    <Text style={[styles.orderArrowText, { color: themeColors.text }]}>
+                      ▼
+                    </Text>
+                  </TouchableOpacity>
+
                   <TouchableOpacity
                     style={[
                       styles.actionIconButton,
@@ -542,5 +589,9 @@ const styles = StyleSheet.create({
   },
   actionIcon: {
     fontSize: 13,
+  },
+  orderArrowText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

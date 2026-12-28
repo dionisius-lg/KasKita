@@ -157,13 +157,19 @@ export const ReportsScreen: React.FC = () => {
     let subscription: { unsubscribe: () => void } | null = null;
     try {
       if (database) {
-        subscription = database
-          .get<Transaction>('transactions')
-          .query()
-          .observe()
-          .subscribe(() => {
-            loadReportsData();
-          });
+        const handleDbChange = () => {
+          loadReportsData();
+        };
+        subscription =
+          typeof database.withChangesForTables === 'function'
+            ? database
+                .withChangesForTables(['transactions', 'categories'])
+                .subscribe(handleDbChange)
+            : database
+                .get<Transaction>('transactions')
+                .query()
+                .observe()
+                .subscribe(handleDbChange);
       }
     } catch {
       // Ignore in mock environment

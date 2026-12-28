@@ -7,14 +7,15 @@ import {
   TextInput,
   TouchableOpacity,
   useColorScheme,
-  Alert,
   Animated,
   PanResponder,
   ActivityIndicator,
 } from 'react-native';
+import { AppAlert as Alert } from '../../store/useAlertStore';
 import { Colors, Spacing, BorderRadius } from '../../theme';
 import { AppHeader } from '../../components/AppHeader';
 import { DatePickerModal } from '../../components/DatePickerModal';
+import { ImagePreviewModal } from '../../components/ImagePreviewModal';
 import { PressableScale } from '../../components/PressableScale';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useTransactionModalStore } from '../../store/useTransactionModalStore';
@@ -93,6 +94,10 @@ export const HistoryScreen: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [hasMore, setHasMore] = useState<boolean>(true);
+  const [previewImage, setPreviewImage] = useState<{
+    uri: string;
+    title: string;
+  } | null>(null);
 
   const slideAnim = useRef(new Animated.Value(0)).current;
   const offsetRef = useRef<number>(0);
@@ -100,18 +105,32 @@ export const HistoryScreen: React.FC = () => {
   const loadAvailableMonths = useCallback(async () => {
     try {
       if (!database) return;
-      const allTrx = await database
-        .get<Transaction>('transactions')
-        .query(Q.sortBy('date', Q.desc))
-        .fetch();
-
       const ymSet = new Set<string>();
       ymSet.add(toYearMonth(new Date()));
-      for (const trx of allTrx) {
-        if (trx.date) {
-          ymSet.add(toYearMonth(trx.date));
+
+      const trxCollection = database.get<Transaction>('transactions');
+      const rawQuery = trxCollection.query(
+        Q.unsafeSqlQuery(
+          "SELECT DISTINCT strftime('%Y-%m', date / 1000, 'unixepoch', 'localtime') AS ym FROM transactions WHERE _status != 'deleted' AND date IS NOT NULL ORDER BY ym ASC"
+        )
+      );
+
+      if (typeof rawQuery.unsafeFetchRaw === 'function') {
+        const rows = (await rawQuery.unsafeFetchRaw()) as Array<{ ym?: string }>;
+        for (const row of rows) {
+          if (row.ym) {
+            ymSet.add(row.ym);
+          }
+        }
+      } else {
+        const allTrx = await trxCollection.query(Q.sortBy('date', Q.desc)).fetch();
+        for (const trx of allTrx) {
+          if (trx.date) {
+            ymSet.add(toYearMonth(trx.date));
+          }
         }
       }
+
       setAvailableYearMonths(Array.from(ymSet).sort());
     } catch {
       // Ignore in mock environment
@@ -214,14 +233,20 @@ export const HistoryScreen: React.FC = () => {
     let subscription: { unsubscribe: () => void } | null = null;
     try {
       if (database) {
-        subscription = database
-          .get<Transaction>('transactions')
-          .query()
-          .observe()
-          .subscribe(() => {
-            loadAvailableMonths();
-            loadMonthPage(selectedMonth, true);
-          });
+        const handleDbChange = () => {
+          loadAvailableMonths();
+          loadMonthPage(selectedMonth, true);
+        };
+        subscription =
+          typeof database.withChangesForTables === 'function'
+            ? database
+                .withChangesForTables(['transactions', 'wallets', 'categories'])
+                .subscribe(handleDbChange)
+            : database
+                .get<Transaction>('transactions')
+                .query()
+                .observe()
+                .subscribe(handleDbChange);
       }
     } catch {
       // Mock environment
@@ -505,10 +530,30 @@ export const HistoryScreen: React.FC = () => {
                   numberOfLines={1}>
                   {item.title}
                 </Text>
-                <Text style={[styles.trxMeta, { color: themeColors.textSecondary }]}>
-                  {item.category} • {item.wallet}
-                  {item.hasPhoto ? ' • Struk' : ''}
-                </Text>
+                <View style={styles.trxMetaRow}>
+                  <Text style={[styles.trxMeta, { color: themeColors.textSecondary }]}>
+                    {item.category} • {item.wallet}
+                  </Text>
+                  {item.hasPhoto && item.imageUrl ? (
+                    <TouchableOpacity
+                      onPress={() =>
+                        setPreviewImage({
+                          uri: item.imageUrl!,
+                          title: item.title,
+                        })
+                      }
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      style={[
+                        styles.receiptChip,
+                        { backgroundColor: themeColors.primary + '1A' },
+                      ]}>
+                      <Text
+                        style={[styles.receiptChipText, { color: themeColors.primary }]}>
+                        Lihat Struk
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
               </View>
 
               <Text
@@ -568,6 +613,13 @@ export const HistoryScreen: React.FC = () => {
           setSelectedMonth(new Date(date.getFullYear(), date.getMonth(), 1))
         }
         onClose={() => setShowMonthPicker(false)}
+      />
+
+      <ImagePreviewModal
+        visible={!!previewImage}
+        imageUri={previewImage?.uri}
+        title={previewImage?.title}
+        onClose={() => setPreviewImage(null)}
       />
     </View>
   );
@@ -671,6 +723,22 @@ const styles = StyleSheet.create({
   trxMeta: {
     fontSize: 12,
     marginTop: 2,
+  },
+  trxMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
+  receiptChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  receiptChipText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   trxAmount: {
     fontSize: 15,

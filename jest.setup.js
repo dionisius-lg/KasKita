@@ -52,3 +52,20 @@ jest.mock('@react-native-community/netinfo', () =>
   require('@react-native-community/netinfo/jest/netinfo-mock.js')
 );
 
+// Mock react-native-reanimated
+jest.mock('react-native-reanimated', () => {
+  const { Image, View, Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: {
+      Image,
+      View,
+      Text,
+      createAnimatedComponent: (Comp) => Comp,
+    },
+    useSharedValue: (init) => ({ value: init }),
+    useAnimatedStyle: () => ({}),
+    withTiming: (val) => val,
+  };
+});
+

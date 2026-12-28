@@ -6,9 +6,9 @@ import {
   ScrollView,
   Switch,
   TouchableOpacity,
-  Alert,
   useColorScheme,
 } from 'react-native';
+import { AppAlert as Alert } from '../../store/useAlertStore';
 import { Colors, Spacing, BorderRadius } from '../../theme';
 import { AppHeader } from '../../components/AppHeader';
 import { PressableScale } from '../../components/PressableScale';
