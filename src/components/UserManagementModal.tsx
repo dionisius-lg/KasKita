@@ -7,10 +7,10 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Alert,
   Switch,
   useColorScheme,
 } from 'react-native';
+import { AppAlert as Alert } from '../store/useAlertStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Spacing, BorderRadius } from '../theme';
 import {

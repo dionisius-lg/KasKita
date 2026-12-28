@@ -51,15 +51,9 @@ npm install
    *(Alternatively, you can copy and run [`supabase/schema.sql`](supabase/schema.sql) manually in the Supabase **SQL Editor**.)*
 3. Under **Authentication → URL Configuration**, add `kaskita://reset-password` to **Redirect URLs** (for password reset deep linking).
 4. Copy `.env.example` to `.env` and fill in your Supabase credentials:
-
-```bash
-cp .env.example .env
-```
-
-```env
-SUPABASE_URL=https://<your-project-id>.supabase.co
-SUPABASE_ANON_KEY=<your-publishable-or-anon-key>
-```
+   ```bash
+   cp .env.example .env
+   ```
 
 ### 3. Run the App
 

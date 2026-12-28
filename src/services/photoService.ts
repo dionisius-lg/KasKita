@@ -16,6 +16,107 @@ export interface PhotoCleanupResult {
   error?: string;
 }
 
+export interface ImageValidationInput {
+  uri?: string | null;
+  type?: string | null;
+  fileName?: string | null;
+}
+
+export interface ImageValidationResult {
+  valid: boolean;
+  mimeType: string;
+  extension: string;
+  error?: string;
+}
+
+const ALLOWED_IMAGE_MIME_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+};
+
+const ALLOWED_IMAGE_EXTENSIONS: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+};
+
+/**
+ * Validates that a selected or captured file is a supported raster image
+ * (JPG, PNG, WEBP, HEIC/HEIF) and rejects videos, documents, or other files.
+ */
+export function validateReceiptImage(
+  input: ImageValidationInput
+): ImageValidationResult {
+  const uri = (input.uri || '').trim();
+  const mimeType = (input.type || '').trim().toLowerCase();
+  const fileName = (input.fileName || '').trim();
+
+  if (!uri) {
+    return {
+      valid: false,
+      mimeType: '',
+      extension: '',
+      error: 'File gambar tidak ditemukan.',
+    };
+  }
+
+  // Reject explicit non-image MIME types (e.g. video/*, application/pdf, text/*)
+  if (mimeType) {
+    const extFromMime = ALLOWED_IMAGE_MIME_TYPES[mimeType];
+    if (!extFromMime) {
+      return {
+        valid: false,
+        mimeType,
+        extension: '',
+        error:
+          'Format file tidak didukung. Hanya file gambar (JPG, PNG, WEBP, HEIC) yang diperbolehkan.',
+      };
+    }
+    return {
+      valid: true,
+      mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
+      extension: extFromMime,
+    };
+  }
+
+  // Fallback to extension check from fileName or uri (strip query params)
+  const target = (fileName || uri).split('?')[0].split('#')[0];
+  const lastDot = target.lastIndexOf('.');
+  const ext = lastDot !== -1 ? target.slice(lastDot + 1).toLowerCase() : '';
+
+  if (ext && ALLOWED_IMAGE_EXTENSIONS[ext]) {
+    return {
+      valid: true,
+      mimeType: ALLOWED_IMAGE_EXTENSIONS[ext],
+      extension: ext === 'jpeg' ? 'jpg' : ext,
+    };
+  }
+
+  // Allow content:// or ph:// URIs from native photo pickers only when no non-image extension exists
+  if (!ext && (uri.startsWith('content://') || uri.startsWith('ph://'))) {
+    return {
+      valid: true,
+      mimeType: 'image/jpeg',
+      extension: 'jpg',
+    };
+  }
+
+  return {
+    valid: false,
+    mimeType: '',
+    extension: '',
+    error:
+      'Format file tidak valid. Hanya file gambar (JPG, PNG, WEBP, HEIC) yang diperbolehkan.',
+  };
+}
+
 /**
  * Extracts storage relative file path from public Supabase URL or path.
  * Example:
@@ -37,25 +138,36 @@ export function extractStoragePath(urlOrPath: string): string {
  */
 export async function uploadReceiptPhoto(
   localUri: string,
-  userId?: string
+  userId?: string,
+  mimeType?: string
 ): Promise<PhotoUploadResult> {
   try {
+    const validation = validateReceiptImage({ uri: localUri, type: mimeType });
+    if (!validation.valid) {
+      return {
+        success: false,
+        error: validation.error || 'Format file harus berupa gambar.',
+      };
+    }
+
     const cleanUserId = userId || 'household';
     const timestamp = Date.now();
     const randomStr = Math.random().toString(36).substring(2, 8);
-    const fileName = `${cleanUserId}/${timestamp}_${randomStr}.jpg`;
+    const ext = validation.extension || 'jpg';
+    const contentType = validation.mimeType || 'image/jpeg';
+    const fileName = `${cleanUserId}/${timestamp}_${randomStr}.${ext}`;
 
     const formData = new FormData();
     formData.append('file', {
       uri: localUri,
-      name: `${timestamp}_${randomStr}.jpg`,
-      type: 'image/jpeg',
+      name: `${timestamp}_${randomStr}.${ext}`,
+      type: contentType,
     } as any);
 
     const { error } = await supabase.storage
       .from('receipts')
       .upload(fileName, formData, {
-        contentType: 'image/jpeg',
+        contentType,
         upsert: true,
       });
 

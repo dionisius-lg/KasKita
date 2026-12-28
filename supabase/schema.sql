@@ -76,6 +76,15 @@ CREATE TABLE IF NOT EXISTS public.reminders (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- Household Settings table (shared monthly budget target & cycle cut-off day)
+CREATE TABLE IF NOT EXISTS public.household_settings (
+  id TEXT PRIMARY KEY,
+  target_budget NUMERIC(15,2) NOT NULL DEFAULT 10000000,
+  cutoff_day INTEGER NOT NULL DEFAULT 25 CHECK (cutoff_day BETWEEN 1 AND 31),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- ==============================================================================
 -- 4. ATTACH AUTOMATIC updated_at TRIGGERS
 -- ==============================================================================
@@ -83,7 +92,7 @@ DO $$
 DECLARE
   t TEXT;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['users', 'wallets', 'categories', 'transactions', 'reminders'] LOOP
+  FOREACH t IN ARRAY ARRAY['users', 'wallets', 'categories', 'transactions', 'reminders', 'household_settings'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_set_updated_at ON public.%I', t);
     EXECUTE format('CREATE TRIGGER trg_set_updated_at BEFORE UPDATE ON public.%I FOR EACH ROW EXECUTE FUNCTION set_updated_at()', t);
   END LOOP;
@@ -184,6 +193,11 @@ BEGIN
       'reminders', jsonb_build_object(
         'created', COALESCE((SELECT jsonb_agg(row_to_json(r)) FROM public.reminders r WHERE r.created_at > last_pulled_ts), '[]'::jsonb),
         'updated', COALESCE((SELECT jsonb_agg(row_to_json(r)) FROM public.reminders r WHERE r.updated_at > last_pulled_ts AND r.created_at <= last_pulled_ts), '[]'::jsonb),
+        'deleted', '[]'::jsonb
+      ),
+      'household_settings', jsonb_build_object(
+        'created', COALESCE((SELECT jsonb_agg(row_to_json(hs)) FROM public.household_settings hs WHERE hs.created_at > last_pulled_ts), '[]'::jsonb),
+        'updated', COALESCE((SELECT jsonb_agg(row_to_json(hs)) FROM public.household_settings hs WHERE hs.updated_at > last_pulled_ts AND hs.created_at <= last_pulled_ts), '[]'::jsonb),
         'deleted', '[]'::jsonb
       )
     ),
@@ -321,6 +335,30 @@ BEGIN
       WHERE id = rec->>'id';
     END LOOP;
   END IF;
+
+  -- 6. Push Household Settings
+  IF changes->'household_settings'->'created' IS NOT NULL THEN
+    FOR rec IN SELECT * FROM jsonb_array_elements(changes->'household_settings'->'created') LOOP
+      INSERT INTO public.household_settings (id, target_budget, cutoff_day)
+      VALUES (
+        rec->>'id',
+        COALESCE((rec->>'target_budget')::NUMERIC, 10000000),
+        COALESCE((rec->>'cutoff_day')::INTEGER, 25)
+      )
+      ON CONFLICT (id) DO UPDATE SET
+        target_budget = EXCLUDED.target_budget,
+        cutoff_day = EXCLUDED.cutoff_day;
+    END LOOP;
+  END IF;
+
+  IF changes->'household_settings'->'updated' IS NOT NULL THEN
+    FOR rec IN SELECT * FROM jsonb_array_elements(changes->'household_settings'->'updated') LOOP
+      UPDATE public.household_settings SET
+        target_budget = COALESCE((rec->>'target_budget')::NUMERIC, target_budget),
+        cutoff_day = COALESCE((rec->>'cutoff_day')::INTEGER, cutoff_day)
+      WHERE id = rec->>'id';
+    END LOOP;
+  END IF;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
@@ -358,6 +396,7 @@ ALTER TABLE public.wallets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reminders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.household_settings ENABLE ROW LEVEL SECURITY;
 
 -- Allow full access for all authenticated family members
 DROP POLICY IF EXISTS "Family full access users" ON public.users;
@@ -370,6 +409,8 @@ DROP POLICY IF EXISTS "Family full access transactions" ON public.transactions;
 CREATE POLICY "Family full access transactions" ON public.transactions FOR ALL TO authenticated USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS "Family full access reminders" ON public.reminders;
 CREATE POLICY "Family full access reminders" ON public.reminders FOR ALL TO authenticated USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Family full access household_settings" ON public.household_settings;
+CREATE POLICY "Family full access household_settings" ON public.household_settings FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
 -- Allow public read on get_user_count for genesis check
 GRANT EXECUTE ON FUNCTION public.get_user_count() TO anon, authenticated;

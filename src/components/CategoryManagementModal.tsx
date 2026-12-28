@@ -7,9 +7,9 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Alert,
   useColorScheme,
 } from 'react-native';
+import { AppAlert as Alert } from '../store/useAlertStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Spacing, BorderRadius } from '../theme';
 import {
@@ -21,6 +21,7 @@ import {
   deleteCategory,
 } from '../database/services/categoryService';
 import { Category } from '../database/models';
+import { useSettingsStore, sortByCategoryOrder } from '../store/useSettingsStore';
 
 interface CategoryManagementModalProps {
   visible: boolean;
@@ -35,6 +36,7 @@ export const CategoryManagementModal: React.FC<CategoryManagementModalProps> = (
   const isDark = useColorScheme() === 'dark';
   const themeColors = isDark ? Colors.dark : Colors.light;
 
+  const { setCategoryOrder } = useSettingsStore();
   const [categories, setCategories] = useState<Category[]>([]);
   const [filterType, setFilterType] = useState<'all' | 'expense' | 'income'>('all');
   const [isFormVisible, setIsFormVisible] = useState(false);
@@ -48,7 +50,8 @@ export const CategoryManagementModal: React.FC<CategoryManagementModalProps> = (
   const loadData = async () => {
     try {
       const data = await getCategories(undefined, false); // Fetch all including inactive
-      setCategories(data);
+      const currentOrder = useSettingsStore.getState().categoryOrder;
+      setCategories(sortByCategoryOrder(data, currentOrder));
     } catch {
       Alert.alert('Gagal', 'Tidak dapat memuat data kategori.');
     }
@@ -149,6 +152,25 @@ export const CategoryManagementModal: React.FC<CategoryManagementModalProps> = (
     if (filterType === 'all') return true;
     return c.type === filterType;
   });
+
+  const handleMoveCategory = (catId: string, direction: 'up' | 'down') => {
+    const filteredIdx = filteredCategories.findIndex((c) => c.id === catId);
+    if (filteredIdx === -1) return;
+    const targetFilteredIdx = direction === 'up' ? filteredIdx - 1 : filteredIdx + 1;
+    if (targetFilteredIdx < 0 || targetFilteredIdx >= filteredCategories.length) return;
+
+    const targetId = filteredCategories[targetFilteredIdx].id;
+    const fullIds = categories.map((c) => c.id);
+    const fullIdxA = fullIds.indexOf(catId);
+    const fullIdxB = fullIds.indexOf(targetId);
+    if (fullIdxA === -1 || fullIdxB === -1) return;
+
+    const nextIds = [...fullIds];
+    [nextIds[fullIdxA], nextIds[fullIdxB]] = [nextIds[fullIdxB], nextIds[fullIdxA]];
+
+    setCategoryOrder(nextIds);
+    setCategories(sortByCategoryOrder(categories, nextIds));
+  };
 
   return (
     <Modal
@@ -363,7 +385,7 @@ export const CategoryManagementModal: React.FC<CategoryManagementModalProps> = (
               </Text>
             </View>
           ) : (
-            filteredCategories.map((item) => (
+            filteredCategories.map((item, idx) => (
               <View
                 key={item.id}
                 style={[
@@ -429,6 +451,38 @@ export const CategoryManagementModal: React.FC<CategoryManagementModalProps> = (
 
                 {/* Actions */}
                 <View style={styles.categoryActions}>
+                  <TouchableOpacity
+                    disabled={idx === 0}
+                    style={[
+                      styles.actionIconButton,
+                      {
+                        backgroundColor: isDark ? '#1F2937' : '#F3F4F6',
+                        opacity: idx === 0 ? 0.3 : 1,
+                      },
+                    ]}
+                    onPress={() => handleMoveCategory(item.id, 'up')}
+                    accessibilityLabel={`Naikkan ${item.name}`}>
+                    <Text style={[styles.orderArrowText, { color: themeColors.text }]}>
+                      ▲
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    disabled={idx === filteredCategories.length - 1}
+                    style={[
+                      styles.actionIconButton,
+                      {
+                        backgroundColor: isDark ? '#1F2937' : '#F3F4F6',
+                        opacity: idx === filteredCategories.length - 1 ? 0.3 : 1,
+                      },
+                    ]}
+                    onPress={() => handleMoveCategory(item.id, 'down')}
+                    accessibilityLabel={`Turunkan ${item.name}`}>
+                    <Text style={[styles.orderArrowText, { color: themeColors.text }]}>
+                      ▼
+                    </Text>
+                  </TouchableOpacity>
+
                   <TouchableOpacity
                     style={[
                       styles.actionIconButton,
@@ -666,5 +720,9 @@ const styles = StyleSheet.create({
   },
   actionIcon: {
     fontSize: 13,
+  },
+  orderArrowText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

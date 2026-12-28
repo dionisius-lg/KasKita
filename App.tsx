@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { RootNavigator } from './src/navigation/RootNavigator';
+import { CustomAlertModal } from './src/components/CustomAlertModal';
 
 // Ignore non-fatal sync diagnostic notices in development
 LogBox.ignoreLogs([
@@ -21,6 +22,7 @@ function App(): React.JSX.Element {
         <NavigationContainer>
           <RootNavigator />
         </NavigationContainer>
+        <CustomAlertModal />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

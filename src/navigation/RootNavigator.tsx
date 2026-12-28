@@ -6,8 +6,8 @@ import {
   StyleSheet,
   useColorScheme,
   Linking,
-  Alert,
 } from 'react-native';
+import { AppAlert as Alert } from '../store/useAlertStore';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { RootStackParamList } from './types';
 import { AuthNavigator } from './AuthNavigator';

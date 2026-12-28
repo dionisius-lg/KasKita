@@ -7,9 +7,9 @@ import {
   KeyboardAvoidingView,
   Platform,
   TouchableOpacity,
-  Alert,
   useColorScheme,
 } from 'react-native';
+import { AppAlert as Alert } from '../../store/useAlertStore';
 import { Colors, Spacing, BorderRadius } from '../../theme';
 import { Button, Input } from '../../components';
 import { useAuthStore } from '../../store/useAuthStore';

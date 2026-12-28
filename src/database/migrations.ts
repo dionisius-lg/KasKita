@@ -1,8 +1,20 @@
-import { schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
+import { schemaMigrations, createTable } from '@nozbe/watermelondb/Schema/migrations';
 
 export const migrations = schemaMigrations({
   migrations: [
-    // Version 1 is the initial baseline schema.
-    // Future migrations will be added here incrementally.
+    {
+      toVersion: 2,
+      steps: [
+        createTable({
+          name: 'household_settings',
+          columns: [
+            { name: 'target_budget', type: 'number' },
+            { name: 'cutoff_day', type: 'number' },
+            { name: 'created_at', type: 'number' },
+            { name: 'updated_at', type: 'number' },
+          ],
+        }),
+      ],
+    },
   ],
 });

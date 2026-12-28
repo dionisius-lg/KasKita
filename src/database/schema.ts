@@ -1,7 +1,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export const schema = appSchema({
-  version: 1,
+  version: 2,
   tables: [
     tableSchema({
       name: 'users',
@@ -56,6 +56,15 @@ export const schema = appSchema({
         { name: 'due_date', type: 'number' }, // 1 - 31
         { name: 'is_active', type: 'boolean' },
         { name: 'last_resolved_month', type: 'string' }, // e.g. '2026-09'
+        { name: 'created_at', type: 'number' },
+        { name: 'updated_at', type: 'number' },
+      ],
+    }),
+    tableSchema({
+      name: 'household_settings',
+      columns: [
+        { name: 'target_budget', type: 'number' },
+        { name: 'cutoff_day', type: 'number' },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
       ],

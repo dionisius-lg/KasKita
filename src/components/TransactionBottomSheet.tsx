@@ -11,11 +11,12 @@ import {
   PanResponder,
   ScrollView,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Image,
-  Alert,
   useColorScheme,
 } from 'react-native';
+import { AppAlert as Alert } from '../store/useAlertStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   launchCamera,
@@ -23,7 +24,7 @@ import {
 } from 'react-native-image-picker';
 import { useTransactionModalStore } from '../store/useTransactionModalStore';
 import { useAuthStore } from '../store/useAuthStore';
-import { useSettingsStore } from '../store/useSettingsStore';
+import { useSettingsStore, sortByCategoryOrder } from '../store/useSettingsStore';
 import { database } from '../database';
 import {
   seedInitialDatabase,
@@ -38,6 +39,9 @@ import {
 } from '../database';
 import { BudgetLimitBlockerModal, BudgetLimitDetails } from './BudgetLimitBlockerModal';
 import { DatePickerModal } from './DatePickerModal';
+import { ImagePreviewModal } from './ImagePreviewModal';
+import { CategoryPickerModal } from './CategoryPickerModal';
+import { validateReceiptImage } from '../services/photoService';
 import { getCycleDateRange } from '../utils/budgetCalculator';
 import { Colors, Spacing, BorderRadius } from '../theme';
 import {
@@ -48,7 +52,7 @@ import {
 } from './Icons';
 import { formatRupiah, parseRupiah, formatDateIndo } from '../utils';
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const COLLAPSED_HEIGHT = Math.round(SCREEN_HEIGHT * 0.62);
 const EXPANDED_HEIGHT = SCREEN_HEIGHT;
 
@@ -56,6 +60,7 @@ interface DefaultCategoryItem {
   id: string;
   name: string;
   type: 'expense' | 'income';
+  groupName?: string;
   icon: string;
 }
 
@@ -107,7 +112,7 @@ export const TransactionBottomSheet: React.FC = () => {
     useTransactionModalStore();
   const isEditMode = !!initialParams?.editTransactionId;
   const { user } = useAuthStore();
-  const { targetBudget, cutoffDay } = useSettingsStore();
+  const { targetBudget, cutoffDay, categoryOrder, walletOrder } = useSettingsStore();
 
   // Fullscreen Warning Blocker Modal states
   const [showBlockerModal, setShowBlockerModal] = useState<boolean>(false);
@@ -123,6 +128,8 @@ export const TransactionBottomSheet: React.FC = () => {
   const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
   const [note, setNote] = useState<string>('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [showImagePreview, setShowImagePreview] = useState<boolean>(false);
+  const [showCategoryPicker, setShowCategoryPicker] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   // Available categories & wallets from local DB or fallbacks
@@ -133,20 +140,62 @@ export const TransactionBottomSheet: React.FC = () => {
   const animatedHeight = useRef(new Animated.Value(COLLAPSED_HEIGHT)).current;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
 
+  // Horizontal chip scroll refs & layout caches for auto-centering selected wallets
+  const walletScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const walletChipLayouts = useRef<Record<string, { x: number; width: number }>>({});
+  const destWalletScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const destWalletChipLayouts = useRef<Record<string, { x: number; width: number }>>({});
+
+  const scrollChipIntoView = (
+    scrollRef: React.RefObject<React.ComponentRef<typeof ScrollView> | null>,
+    layouts: Record<string, { x: number; width: number }>,
+    id: string
+  ) => {
+    const layout = layouts[id];
+    if (!layout || !scrollRef.current) return;
+    const containerWidth = SCREEN_WIDTH - Spacing.lg * 2;
+    const targetX = Math.max(0, layout.x - containerWidth / 2 + layout.width / 2);
+    scrollRef.current.scrollTo({ x: targetX, animated: true });
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setTimeout(() => {
+      scrollChipIntoView(walletScrollRef, walletChipLayouts.current, selectedWalletId);
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [isOpen, selectedWalletId, wallets]);
+
+  useEffect(() => {
+    if (!isOpen || transactionType !== 'transfer') return;
+    const timer = setTimeout(() => {
+      scrollChipIntoView(
+        destWalletScrollRef,
+        destWalletChipLayouts.current,
+        selectedDestinationWalletId
+      );
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [isOpen, selectedDestinationWalletId, wallets, transactionType]);
+
   // Sync initial parameters when opened
   useEffect(() => {
     if (isOpen) {
       const type = initialParams?.type ?? 'expense';
+      const initialCatId =
+        initialParams?.categoryId ?? (type === 'expense' ? 'cat-makan' : 'cat-gaji');
+      const initialWallet = initialParams?.walletId ?? 'w-bca';
+
       setTransactionType(type);
       setRawAmount(initialParams?.amount ? initialParams.amount.toString() : '');
-      setSelectedCategoryId(
-        initialParams?.categoryId ?? (type === 'expense' ? 'cat-makan' : 'cat-gaji')
-      );
-      setSelectedWalletId(initialParams?.walletId ?? 'w-bca');
+      setSelectedCategoryId(initialCatId);
+      setSelectedWalletId(initialWallet);
       setNote(initialParams?.note ?? '');
       setPhotoUri(initialParams?.imageUrl ?? null);
       setSelectedDate(initialParams?.date ?? new Date());
       setShowDatePicker(false);
+      setShowImagePreview(false);
+      setShowCategoryPicker(false);
 
       // Animate opening
       Animated.parallel([
@@ -163,7 +212,7 @@ export const TransactionBottomSheet: React.FC = () => {
         }),
       ]).start();
 
-      loadLocalData();
+      loadLocalData(type, initialCatId, initialWallet);
     } else {
       Animated.timing(backdropOpacity, {
         toValue: 0,
@@ -185,40 +234,54 @@ export const TransactionBottomSheet: React.FC = () => {
     }
   }, [isExpanded]);
 
-  const loadLocalData = async () => {
+  const loadLocalData = async (
+    targetType: 'expense' | 'income' | 'transfer' = transactionType,
+    preferredCategoryId: string = selectedCategoryId,
+    preferredWalletId: string = selectedWalletId
+  ) => {
     try {
       if (database) {
         await seedInitialDatabase(database);
-        const effectiveType = transactionType === 'transfer' ? 'expense' : transactionType;
-        const dbCats = await getCategories(effectiveType, true);
+        const effectiveType = targetType === 'transfer' ? 'expense' : targetType;
+        const dbCats = await getCategories(effectiveType, !isEditMode);
         if (dbCats && dbCats.length > 0) {
-          const mapped: DefaultCategoryItem[] = dbCats.map((c) => ({
-            id: c.id,
-            name: c.name,
-            type: c.type,
-            icon: CATEGORY_EMOJI_MAP[c.id] || (c.type === 'expense' ? '🛒' : '💰'),
-          }));
+          const mapped: DefaultCategoryItem[] = sortByCategoryOrder(
+            dbCats.map((c) => ({
+              id: c.id,
+              name: c.name,
+              type: c.type,
+              groupName: c.groupName,
+              icon: CATEGORY_EMOJI_MAP[c.id] || (c.type === 'expense' ? '🛒' : '💰'),
+            })),
+            categoryOrder
+          );
           setCategories(mapped);
-          if (!mapped.some((c) => c.id === selectedCategoryId)) {
+          if (!mapped.some((c) => c.id === preferredCategoryId)) {
             setSelectedCategoryId(mapped[0].id);
           }
         } else {
           setCategories(
-            transactionType === 'expense'
-              ? DEFAULT_EXPENSE_CATEGORIES
-              : DEFAULT_INCOME_CATEGORIES
+            sortByCategoryOrder(
+              targetType === 'expense'
+                ? DEFAULT_EXPENSE_CATEGORIES
+                : DEFAULT_INCOME_CATEGORIES,
+              categoryOrder
+            )
           );
         }
 
-        const dbWallets = await getWallets(true);
+        const dbWallets = await getWallets(!isEditMode);
         if (dbWallets && dbWallets.length > 0) {
-          const mappedWallets = dbWallets.map((w) => ({
-            id: w.id,
-            name: w.name,
-            balance: w.currentBalance,
-          }));
+          const mappedWallets = sortByCategoryOrder(
+            dbWallets.map((w) => ({
+              id: w.id,
+              name: w.name,
+              balance: w.currentBalance,
+            })),
+            walletOrder
+          );
           setWallets(mappedWallets);
-          if (!mappedWallets.some((w) => w.id === selectedWalletId)) {
+          if (!mappedWallets.some((w) => w.id === preferredWalletId)) {
             setSelectedWalletId(mappedWallets[0].id);
           }
         }
@@ -226,17 +289,19 @@ export const TransactionBottomSheet: React.FC = () => {
     } catch {
       // Graceful fallback to default seed items
       setCategories(
-        transactionType === 'expense'
+        targetType === 'expense'
           ? DEFAULT_EXPENSE_CATEGORIES
           : DEFAULT_INCOME_CATEGORIES
       );
     }
   };
 
-  // Switch category list based on type dynamically from database
+  // Switch category list based on type or custom order
   useEffect(() => {
-    loadLocalData();
-  }, [transactionType]);
+    if (isOpen) {
+      loadLocalData(transactionType, selectedCategoryId, selectedWalletId);
+    }
+  }, [transactionType, categoryOrder, walletOrder]);
 
   // PanResponder for drag handle
   const panResponder = useRef(
@@ -287,10 +352,25 @@ export const TransactionBottomSheet: React.FC = () => {
       const res = await launchCamera({
         mediaType: 'photo',
         quality: 0.7,
+        maxWidth: 1280,
+        maxHeight: 1280,
         saveToPhotos: false,
       });
-      if (res.assets && res.assets[0]?.uri) {
-        setPhotoUri(res.assets[0].uri);
+      const asset = res.assets?.[0];
+      if (asset?.uri) {
+        const validation = validateReceiptImage({
+          uri: asset.uri,
+          type: asset.type,
+          fileName: asset.fileName,
+        });
+        if (!validation.valid) {
+          Alert.alert(
+            'Format File Tidak Valid',
+            validation.error || 'Hanya file gambar yang diperbolehkan.'
+          );
+          return;
+        }
+        setPhotoUri(asset.uri);
       }
     } catch (e) {
       console.warn('Camera capture canceled or unavailable:', e);
@@ -302,10 +382,26 @@ export const TransactionBottomSheet: React.FC = () => {
       const res = await launchImageLibrary({
         mediaType: 'photo',
         quality: 0.7,
+        maxWidth: 1280,
+        maxHeight: 1280,
         selectionLimit: 1,
       });
-      if (res.assets && res.assets[0]?.uri) {
-        setPhotoUri(res.assets[0].uri);
+      const asset = res.assets?.[0];
+      if (asset?.uri) {
+        const validation = validateReceiptImage({
+          uri: asset.uri,
+          type: asset.type,
+          fileName: asset.fileName,
+        });
+        if (!validation.valid) {
+          Alert.alert(
+            'Format File Tidak Valid',
+            validation.error ||
+              'Hanya file gambar (JPG, PNG, WEBP, HEIC) yang diperbolehkan.'
+          );
+          return;
+        }
+        setPhotoUri(asset.uri);
       }
     } catch (e) {
       console.warn('Gallery pick canceled or unavailable:', e);
@@ -377,8 +473,11 @@ export const TransactionBottomSheet: React.FC = () => {
       handleClose();
     } catch (err) {
       console.error('Save transaction error:', err);
-      Alert.alert('Catatan Tersimpan', `Transaksi ${formatRupiah(amountNum)} tersimpan secara offline.`);
-      handleClose();
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat menyimpan transaksi.';
+      Alert.alert('Gagal Menyimpan', message);
     } finally {
       setIsSubmitting(false);
     }
@@ -443,16 +542,18 @@ export const TransactionBottomSheet: React.FC = () => {
       try {
         const cycle = getCycleDateRange(new Date(), cutoffDay);
         const summary = await getCycleTransactionSummary(cycle.startDate, cycle.endDate);
-        const remainingBudget = targetBudget - summary.totalExpense;
+        const previousAmount = isEditMode ? initialParams?.amount ?? 0 : 0;
+        const adjustedCurrentExpense = Math.max(0, summary.totalExpense - previousAmount);
+        const remainingBudget = targetBudget - adjustedCurrentExpense;
         const projectedRemaining = remainingBudget - amountNum;
 
         if (projectedRemaining <= 0) {
           // Trigger Full-Screen Reddish Blocker Modal
           setBlockerDetails({
             targetBudget,
-            currentExpense: summary.totalExpense,
+            currentExpense: adjustedCurrentExpense,
             newExpenseAmount: amountNum,
-            projectedExpense: summary.totalExpense + amountNum,
+            projectedExpense: adjustedCurrentExpense + amountNum,
             projectedDeficit: Math.abs(projectedRemaining),
             daysRemaining: cycle.daysRemaining,
             cutoffDay,
@@ -678,7 +779,7 @@ export const TransactionBottomSheet: React.FC = () => {
                   placeholder="0"
                   placeholderTextColor={theme.textSecondary}
                   style={[styles.amountInput, { color: theme.text }]}
-                  autoFocus
+                  autoFocus={!isEditMode}
                   testID="input-nominal"
                 />
                 {rawAmount ? (
@@ -691,63 +792,34 @@ export const TransactionBottomSheet: React.FC = () => {
               </View>
             </View>
 
-            {/* Category selector (horizontal chip scroll) - hidden for transfers */}
+            {/* Category dropdown selector - hidden for transfers */}
             {transactionType !== 'transfer' ? (
             <View style={styles.inputSection}>
-              <View style={styles.sectionHeaderRow}>
-                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
-                  KATEGORI {transactionType.toUpperCase()}
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                KATEGORI {transactionType.toUpperCase()}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setShowCategoryPicker(true);
+                }}
+                activeOpacity={0.75}
+                style={[
+                  styles.dateInputWrapper,
+                  {
+                    backgroundColor: isDark ? '#0F172A' : '#F8FAFC',
+                    borderColor: theme.border,
+                    marginTop: 6,
+                  },
+                ]}
+                accessibilityLabel="Pilih Kategori">
+                <Text
+                  style={[styles.dateFormattedText, { color: theme.text }]}
+                  numberOfLines={1}>
+                  {categories.find((c) => c.id === selectedCategoryId)?.name || 'Pilih kategori...'}
                 </Text>
-                <Text style={[styles.sectionHint, { color: theme.textSecondary }]}>
-                  {categories.find((c) => c.id === selectedCategoryId)?.name || ''}
-                </Text>
-              </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipsScroll}>
-                {categories.map((cat) => {
-                  const isSelected = selectedCategoryId === cat.id;
-                  return (
-                    <TouchableOpacity
-                      key={cat.id}
-                      onPress={() => setSelectedCategoryId(cat.id)}
-                      activeOpacity={0.7}
-                      style={[
-                        styles.categoryChip,
-                        {
-                          backgroundColor: isSelected
-                            ? transactionType === 'expense'
-                              ? theme.danger + '22'
-                              : theme.primary + '22'
-                            : isDark
-                            ? '#1E293B'
-                            : '#F1F5F9',
-                          borderColor: isSelected
-                            ? transactionType === 'expense'
-                              ? theme.danger
-                              : theme.primary
-                            : theme.border,
-                        },
-                      ]}>
-                      <Text
-                        style={[
-                          styles.categoryChipText,
-                          {
-                            color: isSelected
-                              ? transactionType === 'expense'
-                                ? theme.danger
-                                : theme.primary
-                              : theme.text,
-                            fontWeight: isSelected ? '700' : '500',
-                          },
-                        ]}>
-                        {cat.name}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
+                <ChevronDownIcon color={theme.textSecondary} size={18} />
+              </TouchableOpacity>
             </View>
             ) : null}
 
@@ -765,6 +837,7 @@ export const TransactionBottomSheet: React.FC = () => {
                 </Text>
               </View>
               <ScrollView
+                ref={walletScrollRef}
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.chipsScroll}>
@@ -774,6 +847,13 @@ export const TransactionBottomSheet: React.FC = () => {
                     <TouchableOpacity
                       key={wallet.id}
                       onPress={() => setSelectedWalletId(wallet.id)}
+                      onLayout={(e) => {
+                        const { x, width } = e.nativeEvent.layout;
+                        walletChipLayouts.current[wallet.id] = { x, width };
+                        if (isSelected && isOpen) {
+                          scrollChipIntoView(walletScrollRef, walletChipLayouts.current, wallet.id);
+                        }
+                      }}
                       activeOpacity={0.7}
                       style={[
                         styles.walletChip,
@@ -817,6 +897,7 @@ export const TransactionBottomSheet: React.FC = () => {
                   </Text>
                 </View>
                 <ScrollView
+                  ref={destWalletScrollRef}
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.chipsScroll}>
@@ -826,6 +907,17 @@ export const TransactionBottomSheet: React.FC = () => {
                       <TouchableOpacity
                         key={`dest-${wallet.id}`}
                         onPress={() => setSelectedDestinationWalletId(wallet.id)}
+                        onLayout={(e) => {
+                          const { x, width } = e.nativeEvent.layout;
+                          destWalletChipLayouts.current[wallet.id] = { x, width };
+                          if (isSelected && isOpen && transactionType === 'transfer') {
+                            scrollChipIntoView(
+                              destWalletScrollRef,
+                              destWalletChipLayouts.current,
+                              wallet.id
+                            );
+                          }
+                        }}
                         activeOpacity={0.7}
                         style={[
                           styles.walletChip,
@@ -928,7 +1020,16 @@ export const TransactionBottomSheet: React.FC = () => {
 
                   {photoUri ? (
                     <View style={styles.photoPreviewWrapper}>
-                      <Image source={{ uri: photoUri }} style={styles.photoPreview} />
+                      <TouchableOpacity
+                        activeOpacity={0.9}
+                        onPress={() => setShowImagePreview(true)}
+                        style={styles.photoPreviewTouchable}
+                        accessibilityLabel="Perbesar Foto Struk">
+                        <Image source={{ uri: photoUri }} style={styles.photoPreview} />
+                        <View style={styles.previewHintBadge}>
+                          <Text style={styles.previewHintText}>Ketuk untuk perbesar</Text>
+                        </View>
+                      </TouchableOpacity>
                       <TouchableOpacity
                         onPress={handleRemovePhoto}
                         style={[styles.deletePhotoBtn, { backgroundColor: theme.danger }]}
@@ -1008,6 +1109,16 @@ export const TransactionBottomSheet: React.FC = () => {
             </View>
           </ScrollView>
         </Animated.View>
+
+        <CategoryPickerModal
+          visible={showCategoryPicker}
+          categories={categories}
+          selectedCategoryId={selectedCategoryId}
+          accentColor={transactionType === 'expense' ? theme.danger : theme.primary}
+          title={`Pilih Kategori ${transactionType === 'expense' ? 'Pengeluaran' : 'Pemasukan'}`}
+          onSelect={setSelectedCategoryId}
+          onClose={() => setShowCategoryPicker(false)}
+        />
       </KeyboardAvoidingView>
 
       {/* Full-screen in-app budget limit blocker modal (100% limit) */}
@@ -1023,6 +1134,13 @@ export const TransactionBottomSheet: React.FC = () => {
         value={selectedDate}
         onSelect={setSelectedDate}
         onClose={() => setShowDatePicker(false)}
+      />
+
+      <ImagePreviewModal
+        visible={showImagePreview}
+        imageUri={photoUri}
+        title={note.trim() || 'Lampiran Struk'}
+        onClose={() => setShowImagePreview(false)}
       />
     </Modal>
   );
@@ -1286,10 +1404,28 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     height: 140,
   },
+  photoPreviewTouchable: {
+    width: '100%',
+    height: '100%',
+  },
   photoPreview: {
     width: '100%',
     height: '100%',
     resizeMode: 'cover',
+  },
+  previewHintBadge: {
+    position: 'absolute',
+    bottom: 8,
+    left: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  previewHintText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '600',
   },
   deletePhotoBtn: {
     position: 'absolute',

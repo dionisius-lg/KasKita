@@ -1,5 +1,6 @@
 import {
   extractStoragePath,
+  validateReceiptImage,
   uploadReceiptPhoto,
   processPendingReceiptPhotos,
   cleanupOldReceiptPhotos,
@@ -168,6 +169,74 @@ describe('Task 9: Photo Handling & Auto-Cleanup (02-FUNCTIONAL-REQ & 08-OFFLINE-
       expect(result.cleanedCount).toBe(0);
       expect(result.freedFilePaths).toHaveLength(0);
       expect(removeMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('validateReceiptImage (Image-Only Upload Validation)', () => {
+    it('should accept valid image MIME types and extensions', () => {
+      expect(
+        validateReceiptImage({
+          uri: 'file:///cache/struk.jpg',
+          type: 'image/jpeg',
+          fileName: 'struk.jpg',
+        }).valid
+      ).toBe(true);
+
+      expect(
+        validateReceiptImage({
+          uri: 'file:///cache/struk.png',
+          type: 'image/png',
+        }).valid
+      ).toBe(true);
+
+      expect(
+        validateReceiptImage({
+          uri: 'file:///cache/struk.webp',
+        }).valid
+      ).toBe(true);
+    });
+
+    it('should reject videos, documents, and unsupported file types', () => {
+      expect(
+        validateReceiptImage({
+          uri: 'file:///cache/video.mp4',
+          type: 'video/mp4',
+        }).valid
+      ).toBe(false);
+
+      expect(
+        validateReceiptImage({
+          uri: 'file:///cache/invoice.pdf',
+          type: 'application/pdf',
+        }).valid
+      ).toBe(false);
+
+      expect(
+        validateReceiptImage({
+          uri: 'file:///cache/notes.docx',
+          fileName: 'notes.docx',
+        }).valid
+      ).toBe(false);
+
+      expect(
+        validateReceiptImage({
+          uri: 'file:///cache/vector.svg',
+          type: 'image/svg+xml',
+        }).valid
+      ).toBe(false);
+    });
+
+    it('should block uploadReceiptPhoto when given a non-image URI or MIME type', async () => {
+      const fromSpy = jest.spyOn(supabase.storage, 'from');
+      const result = await uploadReceiptPhoto(
+        'file:///local/video.mp4',
+        'user-1',
+        'video/mp4'
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Format file tidak didukung');
+      expect(fromSpy).not.toHaveBeenCalled();
     });
   });
 });
